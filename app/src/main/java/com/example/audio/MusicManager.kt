@@ -6,14 +6,27 @@ import android.media.MediaPlayer
 import android.media.ToneGenerator
 import com.example.R
 
+enum class NaserVoiceEvent(val rawResId: Int, val subtitleFa: String) {
+    START_DRIVE(R.raw.voice_start_drive, "بسم الله! چرخ اول که بچرخه بقیه‌ش با خداست!"),
+    HIGH_SPEED(R.raw.voice_high_speed, "یواش ناصر! جاده مسابقه فرمول یک نیست!"),
+    BRAKE(R.raw.voice_brake, "وای وای! بار رو نگه دار، خودمو ول کن!"),
+    POTHOLE(R.raw.voice_pothole, "یا ابوالفضل! این چاله بود یا معدن؟"),
+    LOW_FUEL(R.raw.voice_low_fuel, "گازوئیل نداریم ولی امید هنوز تو باکه!"),
+    NIGHT(R.raw.voice_night, "شب شد و جاده خلوت، فقط من موندم و قسط و قسمت!"),
+    SCOLD(R.raw.voice_scold, "ای سالار! الان وقت ادا اطوار نیست!")
+}
+
 class MusicManager(private val context: Context) {
     private var mediaPlayer: MediaPlayer? = null
+    private var voicePlayer: MediaPlayer? = null
     private var currentTrackIndex: Int = -1
     private var isEnabled: Boolean = true
     private var volume: Float = 0.65f
     private var isAppForeground: Boolean = true
     private var sfxEnabled: Boolean = true
     private var toneGenerator: ToneGenerator? = null
+    private var lastVoiceAtMs: Long = 0L
+    private var lastVoiceEvent: NaserVoiceEvent? = null
 
     private val trackResources = listOf(
         R.raw.music_persian_speedster,
@@ -34,7 +47,8 @@ class MusicManager(private val context: Context) {
         if (mediaPlayer == null || currentTrackIndex != safeTrack) {
             startTrack(safeTrack)
         } else {
-            mediaPlayer?.setVolume(this.volume, this.volume)
+            val activeVol = if (voicePlayer?.isPlaying == true) this.volume * 0.28f else this.volume
+            mediaPlayer?.setVolume(activeVol, activeVol)
             if (mediaPlayer?.isPlaying == false) {
                 runCatching { mediaPlayer?.start() }
             }
@@ -55,6 +69,45 @@ class MusicManager(private val context: Context) {
         }
     }
 
+    fun playVoice(event: NaserVoiceEvent, force: Boolean = false) {
+        if (!sfxEnabled || !isAppForeground) return
+        val now = System.currentTimeMillis()
+        // Prevent overlapping chatter unless forced (e.g. start of trip)
+        if (!force && (now - lastVoiceAtMs < 3200L)) return
+        if (!force && lastVoiceEvent == event && (now - lastVoiceAtMs < 9500L)) return
+
+        lastVoiceAtMs = now
+        lastVoiceEvent = event
+        releaseVoice()
+        runCatching {
+            val vp = MediaPlayer.create(context, event.rawResId) ?: return
+            // Duck background music softly while Naser speaks
+            mediaPlayer?.setVolume(volume * 0.26f, volume * 0.26f)
+            vp.setVolume(1.0f, 1.0f)
+            vp.setOnCompletionListener {
+                restoreMusicVolume()
+                releaseVoice()
+            }
+            vp.setOnErrorListener { _, _, _ ->
+                restoreMusicVolume()
+                releaseVoice()
+                true
+            }
+            vp.start()
+            voicePlayer = vp
+        }.onFailure {
+            restoreMusicVolume()
+        }
+    }
+
+    private fun restoreMusicVolume() {
+        runCatching {
+            if (isEnabled && mediaPlayer != null) {
+                mediaPlayer?.setVolume(volume, volume)
+            }
+        }
+    }
+
     fun onForeground() {
         isAppForeground = true
         if (isEnabled) {
@@ -72,6 +125,7 @@ class MusicManager(private val context: Context) {
                 mediaPlayer?.pause()
             }
         }
+        releaseVoice()
     }
 
     fun playHorn() {
@@ -100,6 +154,16 @@ class MusicManager(private val context: Context) {
         }
     }
 
+    private fun releaseVoice() {
+        runCatching {
+            voicePlayer?.stop()
+        }
+        runCatching {
+            voicePlayer?.release()
+        }
+        voicePlayer = null
+    }
+
     private fun releasePlayer() {
         runCatching {
             mediaPlayer?.stop()
@@ -111,6 +175,7 @@ class MusicManager(private val context: Context) {
     }
 
     fun release() {
+        releaseVoice()
         releasePlayer()
         runCatching {
             toneGenerator?.release()

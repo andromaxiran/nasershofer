@@ -23,7 +23,6 @@ import com.example.game.engine.DrivingSnapshot
 import com.example.game.engine.HazardType
 import com.example.game.engine.RoadHazard
 import com.example.game.engine.RoadPhysicsEngine
-import com.example.game.engine.RoadProp
 import com.example.game.engine.RoadSpline
 import com.example.game.engine.RoadsideType
 import com.example.game.model.CameraMode
@@ -64,11 +63,10 @@ fun HighwayCanvas(
         val pal = biomePalette(biome)
 
         val baseHorizon = when (cameraMode) {
-            CameraMode.THIRD_PERSON -> h * 0.41f
-            CameraMode.CABIN -> h * 0.44f
-            CameraMode.FREE -> h * 0.35f
+            CameraMode.THIRD_PERSON -> h * 0.39f
+            CameraMode.CABIN -> h * 0.43f
+            CameraMode.FREE -> h * 0.33f
         }
-        // Subtle horizon pitch reacts strongly to uphill/downhill climbs!
         val horizonY = baseHorizon - snapshot.hillPhase * h * 0.085f + snapshot.bumpOffset * 0.6f
         val orbitShift = if (cameraMode == CameraMode.FREE) snapshot.cameraOrbitX * w * 0.14f else 0f
         val vanishX = w * 0.5f + orbitShift
@@ -79,83 +77,88 @@ fun HighwayCanvas(
             brush = Brush.verticalGradient(
                 colors = skyPaletteForBiome(snapshot.dayTime, snapshot.weather, biome),
                 startY = 0f,
-                endY = (horizonY + h * 0.16f).coerceAtLeast(10f)
+                endY = (horizonY + h * 0.18f).coerceAtLeast(10f)
             ),
-            size = Size(w, (horizonY + h * 0.18f).coerceAtLeast(10f))
+            size = Size(w, (horizonY + h * 0.20f).coerceAtLeast(10f))
         )
 
         // Twinkling night stars
         if (nightAlpha > 0.15f) {
-            for (i in 0 until 36) {
+            for (i in 0 until 44) {
                 val sx = ((i * 73 + 17) % 100) / 100f * w
-                val sy = ((i * 41 + 9) % 82) / 100f * horizonY.coerceAtLeast(100f) * 0.88f
-                val twinkle = 0.55f + 0.45f * sin(snapshot.elapsedSec * 2.5f + i)
+                val sy = ((i * 41 + 9) % 84) / 100f * horizonY.coerceAtLeast(120f) * 0.9f
+                val twinkle = 0.50f + 0.50f * sin(snapshot.elapsedSec * 2.8f + i)
                 drawCircle(
-                    color = Color.White.copy(alpha = nightAlpha * twinkle * (0.4f + (i % 3) * 0.2f)),
-                    radius = if (i % 5 == 0) 3.4f else 1.8f,
+                    color = Color.White.copy(alpha = nightAlpha * twinkle * (0.45f + (i % 3) * 0.2f)),
+                    radius = if (i % 5 == 0) 3.8f else 2.0f,
                     center = Offset(sx, sy)
                 )
             }
         }
 
-        // Sun / Moon with atmospheric bloom
+        // Sun / Moon with god-rays and subtle cinema lens flare
         val celestialAngle = snapshot.dayTime * 2f * PI.toFloat() - PI.toFloat() / 2f
         val celestialX = w * 0.5f + cos(celestialAngle) * w * 0.40f
-        val celestialY = horizonY * 0.82f - sin(celestialAngle).coerceAtLeast(-0.22f) * horizonY * 0.72f
+        val celestialY = horizonY * 0.80f - sin(celestialAngle).coerceAtLeast(-0.22f) * horizonY * 0.72f
         if (nightAlpha < 0.62f) {
             if (graphicsQuality != GraphicsQuality.LOW) {
-                for (r in 0..4) {
-                    val rayAngle = -0.35f + r * 0.18f
+                for (r in 0..5) {
+                    val rayAngle = -0.45f + r * 0.18f
                     val rayPath = Path().apply {
                         moveTo(celestialX, celestialY)
-                        lineTo(celestialX + cos(rayAngle + 1.2f) * w * 0.9f, horizonY + h * 0.2f)
-                        lineTo(celestialX + cos(rayAngle + 1.05f) * w * 0.9f, horizonY + h * 0.2f)
+                        lineTo(celestialX + cos(rayAngle + 1.2f) * w * 0.95f, horizonY + h * 0.24f)
+                        lineTo(celestialX + cos(rayAngle + 1.04f) * w * 0.95f, horizonY + h * 0.24f)
                         close()
                     }
                     drawPath(
                         rayPath,
                         brush = Brush.verticalGradient(
-                            listOf(Color(0x22FEF08A), Color.Transparent),
+                            listOf(Color(0x28FEF08A), Color.Transparent),
                             startY = celestialY,
-                            endY = horizonY + h * 0.18f
+                            endY = horizonY + h * 0.22f
                         )
                     )
                 }
+                // Soft diagonal cinema lens flare orbs
+                val flareVecX = (w * 0.5f - celestialX) * 0.42f
+                val flareVecY = (h * 0.45f - celestialY) * 0.42f
+                drawCircle(Color(0x22FDE68A), radius = 26f, center = Offset(celestialX + flareVecX, celestialY + flareVecY))
+                drawCircle(Color(0x1A67E8F9), radius = 14f, center = Offset(celestialX + flareVecX * 1.6f, celestialY + flareVecY * 1.6f))
             }
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(Color(0xCCFEF9C3), Color(0x55FDE68A), Color.Transparent),
+                    listOf(Color(0xDDFEF9C3), Color(0x66FDE68A), Color.Transparent),
                     center = Offset(celestialX, celestialY),
-                    radius = w * 0.26f
+                    radius = w * 0.30f
                 ),
-                radius = w * 0.26f,
+                radius = w * 0.30f,
                 center = Offset(celestialX, celestialY)
             )
-            drawCircle(Color(0xFFFFFBEB), radius = w * 0.052f, center = Offset(celestialX, celestialY))
+            drawCircle(Color(0xFFFFFBEB), radius = w * 0.056f, center = Offset(celestialX, celestialY))
         } else {
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(Color(0x55E2E8F0), Color.Transparent),
+                    listOf(Color(0x66E2E8F0), Color.Transparent),
                     center = Offset(celestialX, celestialY),
-                    radius = w * 0.14f
+                    radius = w * 0.16f
                 ),
-                radius = w * 0.14f,
+                radius = w * 0.16f,
                 center = Offset(celestialX, celestialY)
             )
-            drawCircle(Color(0xFFF1F5F9), radius = w * 0.042f, center = Offset(celestialX, celestialY))
+            drawCircle(Color(0xFFF1F5F9), radius = w * 0.044f, center = Offset(celestialX, celestialY))
         }
 
-        // Layered Volumetric Clouds
-        val cloudTop = lerp(Color(0xF5FFFFFF), Color(0x6664748B), nightAlpha)
-        val cloudBottom = lerp(Color(0xCCE2D6C8), Color(0x55334155), nightAlpha)
+        // Volumetric Clouds with sunlit upper rims
+        val cloudTop = lerp(Color(0xF8FFFFFF), Color(0x6664748B), nightAlpha)
+        val cloudBottom = lerp(Color(0xD0DFD3C3), Color(0x55334155), nightAlpha)
         for (cloud in engine.clouds) {
             val cx = cloud.x * w
             val cy = cloud.y * horizonY.coerceAtLeast(160f) * 1.15f
-            val r = 26f * cloud.scale
-            drawOval(cloudBottom, Offset(cx - r * 1.55f, cy + r * 0.22f), Size(r * 3.1f, r * 1.0f))
-            drawOval(cloudTop, Offset(cx - r * 1.45f, cy), Size(r * 2.9f, r * 0.95f))
-            drawCircle(cloudTop, r * 0.88f, Offset(cx - r * 0.35f, cy + r * 0.06f))
-            drawCircle(cloudTop, r * 0.72f, Offset(cx + r * 0.55f, cy + r * 0.16f))
+            val r = 30f * cloud.scale
+            drawOval(cloudBottom, Offset(cx - r * 1.6f, cy + r * 0.24f), Size(r * 3.2f, r * 1.05f))
+            drawOval(cloudTop, Offset(cx - r * 1.48f, cy), Size(r * 2.95f, r * 0.98f))
+            drawCircle(cloudTop, r * 0.92f, Offset(cx - r * 0.35f, cy + r * 0.06f))
+            drawCircle(cloudTop, r * 0.76f, Offset(cx + r * 0.56f, cy + r * 0.16f))
         }
 
         // Flapping bird silhouettes
@@ -163,25 +166,25 @@ fun HighwayCanvas(
         for (bird in engine.birds) {
             val bx = bird.x * w
             val by = bird.y * horizonY.coerceAtLeast(160f) * 1.25f
-            val flap = sin(bird.flapPhase) * 6.5f
+            val flap = sin(bird.flapPhase) * 7f
             drawPath(
                 Path().apply {
-                    moveTo(bx - 12f, by + flap)
-                    quadraticTo(bx - 5f, by - 5f, bx, by)
-                    quadraticTo(bx + 5f, by - 5f, bx + 12f, by + flap)
+                    moveTo(bx - 13f, by + flap)
+                    quadraticTo(bx - 5f, by - 5.5f, bx, by)
+                    quadraticTo(bx + 5f, by - 5.5f, bx + 13f, by + flap)
                 },
                 birdColor,
-                style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                style = Stroke(width = 2.8f, cap = StrokeCap.Round)
             )
         }
 
-        // 2. Towering Two-Layer Parallax Mountains (reacting to curve!)
+        // 2. Towering Two-Layer Parallax Mountains
         val mtnShift = -snapshot.curveAtPlayer * w * 0.16f - snapshot.roadX * 26f
         val peakHeightMul = when (biome) {
-            RoadBiome.ZAGROS_MOUNTAIN, RoadBiome.SNOW_PASS -> 1.38f
-            RoadBiome.CANYON_PASS -> 1.25f
-            RoadBiome.NORTH_FOREST -> 1.15f
-            else -> 1.0f
+            RoadBiome.ZAGROS_MOUNTAIN, RoadBiome.SNOW_PASS -> 1.42f
+            RoadBiome.CANYON_PASS -> 1.28f
+            RoadBiome.NORTH_FOREST -> 1.18f
+            else -> 1.05f
         }
         val farLeftLit = lerp(pal.farMountainLit, Color(0xFF283548), nightAlpha)
         val farRightShade = lerp(pal.farMountainShade, Color(0xFF162030), nightAlpha)
@@ -190,22 +193,20 @@ fun HighwayCanvas(
 
         val farMtn = Path().apply {
             moveTo(-w * 0.25f, farBaseY)
-            lineTo(w * 0.04f + mtnShift, horizonY - h * 0.15f * peakHeightMul)
-            lineTo(w * 0.22f + mtnShift, horizonY - h * 0.05f * peakHeightMul)
-            lineTo(peakX, horizonY - h * 0.22f * peakHeightMul)
-            lineTo(w * 0.72f + mtnShift, horizonY - h * 0.07f * peakHeightMul)
-            lineTo(w * 0.90f + mtnShift, horizonY - h * 0.18f * peakHeightMul)
+            lineTo(w * 0.04f + mtnShift, horizonY - h * 0.16f * peakHeightMul)
+            lineTo(w * 0.22f + mtnShift, horizonY - h * 0.055f * peakHeightMul)
+            lineTo(peakX, horizonY - h * 0.23f * peakHeightMul)
+            lineTo(w * 0.72f + mtnShift, horizonY - h * 0.075f * peakHeightMul)
+            lineTo(w * 0.90f + mtnShift, horizonY - h * 0.19f * peakHeightMul)
             lineTo(w * 1.25f, horizonY - h * 0.04f)
             lineTo(w * 1.25f, farBaseY)
             close()
         }
         drawPath(farMtn, farRightShade)
-
-        // Sunlit left facets on tall peaks
         drawPath(
             Path().apply {
-                moveTo(peakX, horizonY - h * 0.22f * peakHeightMul)
-                lineTo(w * 0.22f + mtnShift, horizonY - h * 0.05f * peakHeightMul)
+                moveTo(peakX, horizonY - h * 0.23f * peakHeightMul)
+                lineTo(w * 0.22f + mtnShift, horizonY - h * 0.055f * peakHeightMul)
                 lineTo(peakX - w * 0.04f, farBaseY)
                 close()
             },
@@ -213,22 +214,21 @@ fun HighwayCanvas(
         )
         drawPath(
             Path().apply {
-                moveTo(w * 0.90f + mtnShift, horizonY - h * 0.18f * peakHeightMul)
-                lineTo(w * 0.72f + mtnShift, horizonY - h * 0.07f * peakHeightMul)
+                moveTo(w * 0.90f + mtnShift, horizonY - h * 0.19f * peakHeightMul)
+                lineTo(w * 0.72f + mtnShift, horizonY - h * 0.075f * peakHeightMul)
                 lineTo(w * 0.87f + mtnShift, farBaseY)
                 close()
             },
             farLeftLit
         )
-        // Snow caps on tall mountains
         if (biome != RoadBiome.PERSIAN_GULF_COAST && biome != RoadBiome.CANYON_PASS) {
             drawPath(
                 Path().apply {
-                    moveTo(peakX, horizonY - h * 0.22f * peakHeightMul)
-                    lineTo(peakX - w * 0.08f, horizonY - h * 0.125f * peakHeightMul)
-                    lineTo(peakX - w * 0.025f, horizonY - h * 0.14f * peakHeightMul)
-                    lineTo(peakX + w * 0.02f, horizonY - h * 0.12f * peakHeightMul)
-                    lineTo(peakX + w * 0.085f, horizonY - h * 0.128f * peakHeightMul)
+                    moveTo(peakX, horizonY - h * 0.23f * peakHeightMul)
+                    lineTo(peakX - w * 0.085f, horizonY - h * 0.13f * peakHeightMul)
+                    lineTo(peakX - w * 0.025f, horizonY - h * 0.145f * peakHeightMul)
+                    lineTo(peakX + w * 0.02f, horizonY - h * 0.125f * peakHeightMul)
+                    lineTo(peakX + w * 0.088f, horizonY - h * 0.132f * peakHeightMul)
                     close()
                 },
                 lerp(pal.snowCap, Color(0xFF475569), nightAlpha)
@@ -238,8 +238,8 @@ fun HighwayCanvas(
         // Mid-layer rolling hills / green forested slopes / canyon mesas
         val midHill = Path().apply {
             moveTo(-w * 0.2f, farBaseY)
-            quadraticTo(w * 0.18f + mtnShift * 0.65f, horizonY - h * 0.105f * peakHeightMul, w * 0.44f, horizonY - h * 0.03f)
-            quadraticTo(w * 0.74f + mtnShift * 0.65f, horizonY - h * 0.112f * peakHeightMul, w * 1.2f, horizonY - h * 0.02f)
+            quadraticTo(w * 0.18f + mtnShift * 0.65f, horizonY - h * 0.11f * peakHeightMul, w * 0.44f, horizonY - h * 0.03f)
+            quadraticTo(w * 0.74f + mtnShift * 0.65f, horizonY - h * 0.118f * peakHeightMul, w * 1.2f, horizonY - h * 0.02f)
             lineTo(w * 1.2f, farBaseY)
             close()
         }
@@ -255,6 +255,21 @@ fun HighwayCanvas(
             )
         )
 
+        // Soft atmospheric scattering mist separating mountains from road
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    lerp(Color(0x58FEF3C7), Color(0x401E3A5F), nightAlpha),
+                    Color.Transparent
+                ),
+                startY = horizonY - h * 0.06f,
+                endY = horizonY + h * 0.08f
+            ),
+            topLeft = Offset(0f, horizonY - h * 0.06f),
+            size = Size(w, h * 0.14f)
+        )
+
         // Base fallback floor fill below horizon
         drawRect(
             color = lerp(pal.groundB, Color(0xFF0E0B08), nightAlpha * 0.78f),
@@ -262,17 +277,16 @@ fun HighwayCanvas(
             size = Size(w, (h - horizonY + 20f).coerceAtLeast(0f))
         )
 
-        // 3. True Curved & Undulating Uphill/Downhill 3D Highway Strips (Back-to-Front!)
-        val roadStrips = if (graphicsQuality == GraphicsQuality.LOW) 28 else 46
+        // 3. WIDE Curved & Undulating Uphill/Downhill 3D Highway Strips (Back-to-Front!)
+        val roadStrips = if (graphicsQuality == GraphicsQuality.LOW) 28 else 48
         val bottomRoadHalf = when (cameraMode) {
-            CameraMode.THIRD_PERSON -> w * 0.45f
-            CameraMode.CABIN -> w * 0.58f
-            CameraMode.FREE -> w * 0.35f
+            CameraMode.THIRD_PERSON -> w * 0.64f // Big, commanding highway!
+            CameraMode.CABIN -> w * 0.74f
+            CameraMode.FREE -> w * 0.52f
         }
-        val playerOffsetPx = -snapshot.roadX * bottomRoadHalf * 0.68f
+        val playerOffsetPx = -snapshot.roadX * bottomRoadHalf * 0.62f
 
         for (i in 0 until roadStrips) {
-            // t = 0 at far horizon (z = 1.0), t = 1 at bottom near player (z = 0.0)
             val t0 = i.toFloat() / roadStrips
             val t1 = (i + 1).toFloat() / roadStrips
             val z0 = 1f - t0
@@ -281,26 +295,25 @@ fun HighwayCanvas(
             val (cx0, y0, hw0) = roadSlice(z0, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
             val (cx1, y1, hw1) = roadSlice(z1, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
 
-            // Skip strips folded behind a crest for true hill-occlusion feel
             if (y1 <= y0 - 1f && i < roadStrips - 2) continue
 
             val stripePhase = ((snapshot.scrollZ * 6.5f + z0 * 11f).toInt() % 2 == 0)
 
-            // Alternating terrain bands (gives unmistakable hill & speed depth!)
+            // Alternating terrain bands
             val groundBandColor = lerp(
                 if (stripePhase) pal.groundA else pal.groundB,
                 Color(0xFF14181F),
                 nightAlpha * 0.72f
             )
-            // Left terrain strip
             drawRect(
                 color = groundBandColor,
                 topLeft = Offset(0f, y0),
                 size = Size(w, (y1 - y0 + 2.5f).coerceAtLeast(1f))
             )
-            // Sparkling Turquoise Persian Gulf Sea on the right side for coastal map!
+
+            // Animated turquoise Persian Gulf Sea on right side for coastal map
             if (pal.coastWater) {
-                val seaStart0 = (cx0 + hw0 * 1.18f).coerceAtLeast(0f)
+                val seaStart0 = (cx0 + hw0 * 1.15f).coerceAtLeast(0f)
                 val seaCol = lerp(
                     if (stripePhase) Color(0xFF0284C7) else Color(0xFF0369A1),
                     Color(0xFF082F49),
@@ -311,14 +324,13 @@ fun HighwayCanvas(
                     topLeft = Offset(seaStart0, y0),
                     size = Size((w - seaStart0 + 10f).coerceAtLeast(0f), (y1 - y0 + 2.5f).coerceAtLeast(1f))
                 )
-                // Sunlit whitecap wave glint
                 if (stripePhase && i % 2 == 0 && w - seaStart0 > 40f) {
                     val waveX = seaStart0 + ((i * 37 + (snapshot.elapsedSec * 40f).toInt()) % (w - seaStart0).toInt().coerceAtLeast(1))
-                    drawLine(Color(0x88E0F2FE), Offset(waveX, y0 + 1f), Offset(waveX + 26f * t1, y0 + 1f), 2.5f * t1 + 1f)
+                    drawLine(Color(0x99E0F2FE), Offset(waveX, y0 + 1f), Offset(waveX + 30f * t1, y0 + 1f), 2.8f * t1 + 1f)
                 }
             }
 
-            // Outer shoulder verge blending asphalt into terrain
+            // Outer gravel verge blending asphalt into terrain
             val vergeColor = lerp(pal.verge, Color(0xFF1F1A15), nightAlpha * 0.75f)
             drawPath(
                 Path().apply {
@@ -331,7 +343,7 @@ fun HighwayCanvas(
                 vergeColor
             )
 
-            // Painted Iranian red-white curb rumble strips
+            // Bold Iranian red-white safety curb rumble strips
             val shoulderColor = if (stripePhase) {
                 lerp(Color(0xFFC84B31), Color(0xFF471A12), nightAlpha)
             } else {
@@ -348,13 +360,13 @@ fun HighwayCanvas(
                 shoulderColor
             )
 
-            // Multi-tone asphalt surface (frosted slightly on Snow Pass!)
-            val asphaltDayA = if (biome == RoadBiome.SNOW_PASS) Color(0xFF475569) else Color(0xFF39404A)
-            val asphaltDayB = if (biome == RoadBiome.SNOW_PASS) Color(0xFF3B4758) else Color(0xFF303740)
+            // High-detail asphalt with worn grain tone variation
+            val asphaltDayA = if (biome == RoadBiome.SNOW_PASS) Color(0xFF475569) else Color(0xFF3A414C)
+            val asphaltDayB = if (biome == RoadBiome.SNOW_PASS) Color(0xFF3B4758) else Color(0xFF2D333C)
             val asphaltColor = if (stripePhase) {
                 lerp(asphaltDayA, Color(0xFF161B23), nightAlpha)
             } else {
-                lerp(asphaltDayB, Color(0xFF12161D), nightAlpha)
+                lerp(asphaltDayB, Color(0xFF11151B), nightAlpha)
             }
             drawPath(
                 Path().apply {
@@ -367,11 +379,28 @@ fun HighwayCanvas(
                 asphaltColor
             )
 
+            // Darker worn tire track sheen + asphalt grain speckle
+            if (graphicsQuality != GraphicsQuality.LOW && i > 4) {
+                val trackColor = lerp(Color(0x1E000000), Color(0x1494A3B8), nightAlpha)
+                for (tr in listOf(-0.62f, 0f, 0.62f)) {
+                    drawPath(
+                        Path().apply {
+                            moveTo(cx0 + hw0 * (tr - 0.16f), y0)
+                            lineTo(cx0 + hw0 * (tr + 0.16f), y0)
+                            lineTo(cx1 + hw1 * (tr + 0.16f), y1 + 1.5f)
+                            lineTo(cx1 + hw1 * (tr - 0.16f), y1 + 1.5f)
+                            close()
+                        },
+                        trackColor
+                    )
+                }
+            }
+
             // Crisp white outer edge lines
-            val edgeColor = lerp(Color(0xFFE2E8F0), Color(0xFF64748B), nightAlpha)
+            val edgeColor = lerp(Color(0xFFF1F5F9), Color(0xFF64748B), nightAlpha)
             for (side in listOf(-0.94f, 0.94f)) {
-                val ew0 = hw0 * 0.032f
-                val ew1 = hw1 * 0.032f
+                val ew0 = hw0 * 0.036f
+                val ew1 = hw1 * 0.036f
                 drawPath(
                     Path().apply {
                         moveTo(cx0 + hw0 * side - ew0, y0)
@@ -384,10 +413,10 @@ fun HighwayCanvas(
                 )
             }
 
-            // Golden dashed lane lines
+            // Bold golden dashed lane dividers
             if (stripePhase && i > 2) {
-                val dashW0 = hw0 * 0.04f
-                val dashW1 = hw1 * 0.04f
+                val dashW0 = hw0 * 0.044f
+                val dashW1 = hw1 * 0.044f
                 for (laneOffset in listOf(-0.33f, 0.33f)) {
                     drawPath(
                         Path().apply {
@@ -402,41 +431,92 @@ fun HighwayCanvas(
                 }
             }
 
-            // Reflective steel guardrail posts hugging curves & hills
+            // Continuous steel W-beam highway guardrails hugging curves and slopes!
+            val railCol = lerp(Color(0xFFE2E8F0), Color(0xFF475569), nightAlpha * 0.7f)
+            if (i > 4) {
+                for (side in listOf(-1.14f, 1.14f)) {
+                    val h0 = 13f * (0.2f + t0.pow(1.4f))
+                    val h1 = 13f * (0.2f + t1.pow(1.4f))
+                    drawLine(
+                        color = railCol,
+                        start = Offset(cx0 + hw0 * side, y0 - h0),
+                        end = Offset(cx1 + hw1 * side, y1 - h1),
+                        strokeWidth = (3.5f * t1 + 1f)
+                    )
+                }
+            }
             if (i % 5 == 0 && i > 4) {
-                val postH = 22f * (0.2f + t1.pow(1.4f))
+                val postH = 26f * (0.2f + t1.pow(1.4f))
                 for (side in listOf(-1.14f, 1.14f)) {
                     val px = cx1 + hw1 * side
-                    drawRect(Color(0xFFE2E8F0), Offset(px - 2f, y1 - postH), Size(4f, postH))
-                    drawCircle(if (side < 0) Color(0xFFEF4444) else Color(0xFFFACC15), 3f, Offset(px, y1 - postH + 4f))
+                    drawRect(Color(0xFF94A3B8), Offset(px - 2.5f, y1 - postH), Size(5f, postH))
+                    drawCircle(if (side < 0) Color(0xFFEF4444) else Color(0xFFFACC15), 3.6f, Offset(px, y1 - postH + 4f))
                 }
             }
         }
 
-        // 4. Pooled Giant Roadside Landmarks (back-to-front, grounded on curved uphill/downhill spline!)
+        // Volumetric golden headlight beam sweeping across highway at dusk/night!
+        if (snapshot.headlightsOn && nightAlpha > 0.18f) {
+            val beamTop = projectRoadSpline(0.75f, 0f, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+            val beamBot = Offset(w * 0.5f, h * 0.88f)
+            drawPath(
+                Path().apply {
+                    moveTo(beamBot.x - bottomRoadHalf * 0.36f, beamBot.y)
+                    lineTo(beamBot.x + bottomRoadHalf * 0.36f, beamBot.y)
+                    lineTo(beamTop.first + beamTop.third * 0.9f, beamTop.second)
+                    lineTo(beamTop.first - beamTop.third * 0.9f, beamTop.second)
+                    close()
+                },
+                brush = Brush.verticalGradient(
+                    listOf(Color.Transparent, Color(0x44FEF08A), Color(0x66FEF9C3)),
+                    startY = beamTop.second,
+                    endY = beamBot.y
+                )
+            )
+        }
+
+        // Specular sunlight sheen running down center highway
+        if (nightAlpha < 0.7f) {
+            drawPath(
+                Path().apply {
+                    moveTo(vanishX - w * 0.04f, horizonY)
+                    lineTo(vanishX + w * 0.04f, horizonY)
+                    lineTo(w * 0.5f + w * 0.22f, h)
+                    lineTo(w * 0.5f - w * 0.22f, h)
+                    close()
+                },
+                brush = Brush.verticalGradient(
+                    listOf(Color(0x28FDE68A), Color.Transparent),
+                    startY = horizonY,
+                    endY = h * 0.88f
+                )
+            )
+        }
+
+        // 4. Pooled Giant Roadside Landmarks (back-to-front)
         val sortedProps = engine.propsPool.filter { it.active }.sortedByDescending { it.z }
         for (prop in sortedProps) {
             if (prop.type == RoadsideType.OVERHEAD_GANTRY) {
                 val (lx, ly, s) = projectRoadSpline(prop.z, -1.25f, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
                 val (rx, _, _) = projectRoadSpline(prop.z, 1.25f, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-                val gantryH = 215f * s
+                val gantryH = 225f * s
                 val barTop = ly - gantryH
-                val beamH = 15f * s
-                drawRect(Color(0xFF94A3B8), Offset(lx - 6f * s, barTop), Size(12f * s, gantryH))
-                drawRect(Color(0xFF94A3B8), Offset(rx - 6f * s, barTop), Size(12f * s, gantryH))
-                drawRect(Color(0xFFCBD5E1), Offset(lx - 6f * s, barTop), Size((rx - lx) + 12f * s, beamH))
-                val bw = ((rx - lx) * 0.62f).coerceAtLeast(54f * s)
-                val bh = 48f * s
+                val beamH = 16f * s
+                drawRect(Color(0xFF94A3B8), Offset(lx - 7f * s, barTop), Size(14f * s, gantryH))
+                drawRect(Color(0xFF94A3B8), Offset(rx - 7f * s, barTop), Size(14f * s, gantryH))
+                drawRect(Color(0xFFCBD5E1), Offset(lx - 7f * s, barTop), Size((rx - lx) + 14f * s, beamH))
+                val bw = ((rx - lx) * 0.62f).coerceAtLeast(60f * s)
+                val bh = 52f * s
                 val bx = (lx + rx) * 0.5f - bw * 0.5f
                 drawRoundRect(
                     brush = Brush.verticalGradient(listOf(Color(0xFF0E7C7B), Color(0xFF065F46))),
                     topLeft = Offset(bx, barTop - bh * 0.35f),
                     size = Size(bw, bh),
-                    cornerRadius = CornerRadius(6f * s, 6f * s)
+                    cornerRadius = CornerRadius(7f * s, 7f * s)
                 )
-                drawRoundRect(Color.White, Offset(bx + 3f * s, barTop - bh * 0.35f + 3f * s), Size(bw - 6f * s, bh - 6f * s), CornerRadius(4f * s, 4f * s), style = Stroke(width = 2f * s))
-                if (s > 0.26f) {
-                    signPaint.textSize = (15f * s).coerceAtLeast(9f)
+                drawRoundRect(Color.White, Offset(bx + 3f * s, barTop - bh * 0.35f + 3f * s), Size(bw - 6f * s, bh - 6f * s), CornerRadius(5f * s, 5f * s), style = Stroke(width = 2.2f * s))
+                if (s > 0.28f) {
+                    signPaint.textSize = (16f * s).coerceAtLeast(10f)
                     drawContext.canvas.nativeCanvas.drawText(prop.signText, (lx + rx) * 0.5f, barTop + bh * 0.28f, signPaint)
                 }
             } else {
@@ -446,13 +526,13 @@ fun HighwayCanvas(
             }
         }
 
-        // 5. Rival Freight Truck racing on the curved & sloped highway
+        // 5. BIGGER Rival Freight Truck racing on the curved & sloped highway
         if (snapshot.rivalVisibleZ in 0.12f..0.98f) {
             val (rx, ry, rs) = projectRoadSpline(snapshot.rivalVisibleZ, snapshot.rivalLaneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
             drawRearPlayerTruck(
                 centerX = rx,
                 groundY = ry,
-                scale = rs * 0.72f,
+                scale = rs * 0.98f,
                 bodyColor = Color(0xFFB91C1C),
                 accentColor = Color(0xFF7F1D1D),
                 cargoCategory = CargoCategory.STEEL,
@@ -462,49 +542,56 @@ fun HighwayCanvas(
                 bumpY = 0f,
                 wheelSpin = snapshot.scrollZ * 10f
             )
-            val badgeY = ry - 135f * rs
+            val badgeY = ry - 185f * rs
             drawRoundRect(
-                color = Color(0xDDDC2626),
-                topLeft = Offset(rx - 30f * rs.coerceAtLeast(0.5f), badgeY - 12f),
-                size = Size(60f * rs.coerceAtLeast(0.5f), 22f),
-                cornerRadius = CornerRadius(11f, 11f)
+                color = Color(0xEEB91C1C),
+                topLeft = Offset(rx - 36f * rs.coerceAtLeast(0.55f), badgeY - 14f),
+                size = Size(72f * rs.coerceAtLeast(0.55f), 26f),
+                cornerRadius = CornerRadius(13f, 13f)
             )
-            signPaint.textSize = (13f * rs.coerceAtLeast(0.75f)).coerceAtMost(15f)
-            drawContext.canvas.nativeCanvas.drawText("رقیب", rx, badgeY + 4f, signPaint)
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(rx - 36f * rs.coerceAtLeast(0.55f), badgeY - 14f),
+                size = Size(72f * rs.coerceAtLeast(0.55f), 26f),
+                cornerRadius = CornerRadius(13f, 13f),
+                style = Stroke(width = 2f)
+            )
+            signPaint.textSize = (15f * rs.coerceAtLeast(0.8f)).coerceAtMost(18f)
+            drawContext.canvas.nativeCanvas.drawText("رقیب", rx, badgeY + 5f, signPaint)
         }
 
-        // 6. Road Hazards, Sheep, Tractor, Police Patrol & Iranian Cars
+        // 6. BIGGER, Richer Road Hazards, Fluffy Sheep, Tractors, Police & Iranian Cars
         val sortedHazards = engine.hazardsPool.filter { it.active }.sortedByDescending { it.z }
         for (hazard in sortedHazards) {
             val (hx, hy, hs) = projectRoadSpline(hazard.z, hazard.laneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
             drawRoadHazard(hazard, hx, hy, hs, nightAlpha, snapshot.scrollZ, snapshot.policeSirenFlash)
         }
 
-        // 7. Camera Mode: Third-Person Truck, Free Orbit, or Luxury Cockpit Cabin
+        // 7. BIGGER Heroic Player Truck / Free Orbit / Luxury Cockpit Cabin
         when (cameraMode) {
             CameraMode.THIRD_PERSON -> drawRearPlayerTruck(
                 centerX = w * 0.5f,
-                groundY = h * 0.86f,
-                scale = (w / 445f).coerceIn(0.76f, 1.38f),
+                groundY = h * 0.88f,
+                scale = (w / 295f).coerceIn(1.12f, 1.92f),
                 bodyColor = colorOption.primary,
                 accentColor = colorOption.accent,
                 cargoCategory = cargoCategory,
                 headlightsOn = snapshot.headlightsOn,
                 brakeActive = brakePressed || snapshot.handbrakeOn,
-                tiltDeg = snapshot.steerAngle * 5.6f - snapshot.curveAtPlayer * 2.8f,
+                tiltDeg = snapshot.steerAngle * 5.8f - snapshot.curveAtPlayer * 2.8f,
                 bumpY = snapshot.bumpOffset,
                 wheelSpin = snapshot.scrollZ * 12f
             )
             CameraMode.FREE -> drawRearPlayerTruck(
                 centerX = w * 0.5f + orbitShift * 0.35f,
-                groundY = h * 0.72f,
-                scale = (w / 540f).coerceIn(0.56f, 1.04f),
+                groundY = h * 0.75f,
+                scale = (w / 370f).coerceIn(0.84f, 1.44f),
                 bodyColor = colorOption.primary,
                 accentColor = colorOption.accent,
                 cargoCategory = cargoCategory,
                 headlightsOn = snapshot.headlightsOn,
                 brakeActive = brakePressed || snapshot.handbrakeOn,
-                tiltDeg = snapshot.steerAngle * 4.5f + snapshot.cameraOrbitX * 6f,
+                tiltDeg = snapshot.steerAngle * 4.8f + snapshot.cameraOrbitX * 6f,
                 bumpY = snapshot.bumpOffset * 0.6f,
                 wheelSpin = snapshot.scrollZ * 12f
             )
@@ -522,43 +609,54 @@ fun HighwayCanvas(
             )
         }
 
-        // 8. Speed Lines during high velocity (>75 km/h)
+        // 8. Dynamic High-Speed Lines
         if (abs(snapshot.speedKmh) > 74f && graphicsQuality != GraphicsQuality.LOW) {
             val intensity = ((abs(snapshot.speedKmh) - 74f) / 48f).coerceIn(0f, 1f)
-            for (s in 0..7) {
+            for (s in 0..8) {
                 val side = if (s % 2 == 0) -1f else 1f
                 val phase = ((snapshot.scrollZ * 12f + s * 0.37f) % 1f)
-                val sx = w * 0.5f + side * w * (0.28f + phase * 0.24f)
-                val sy = horizonY + phase * h * 0.62f
+                val sx = w * 0.5f + side * w * (0.30f + phase * 0.22f)
+                val sy = horizonY + phase * h * 0.64f
                 drawLine(
-                    color = Color.White.copy(alpha = intensity * 0.22f * (1f - phase)),
+                    color = Color.White.copy(alpha = intensity * 0.24f * (1f - phase)),
                     start = Offset(sx, sy),
-                    end = Offset(sx + side * 26f, sy + 42f),
-                    strokeWidth = 2.4f
+                    end = Offset(sx + side * 30f, sy + 46f),
+                    strokeWidth = 2.6f
                 )
             }
         }
 
-        // 9. Atmospheric Snowfall (Snow Pass) or Dust Motes
+        // 9. Atmospheric Snowfall or Dust Motes
         if (snapshot.weather == WeatherType.SNOWY) {
             for (p in engine.dustParticles) {
-                drawCircle(Color.White.copy(alpha = 0.85f), radius = p.size * 1.15f, center = Offset(p.x * w, p.y * h))
+                drawCircle(Color.White.copy(alpha = 0.88f), radius = p.size * 1.25f, center = Offset(p.x * w, p.y * h))
             }
         } else if (graphicsQuality.drawDust) {
-            val dustTint = if (snapshot.weather == WeatherType.DUSTY) Color(0x66E2B370) else Color(0x33FEF08A)
+            val dustTint = if (snapshot.weather == WeatherType.DUSTY) Color(0x66E2B370) else Color(0x36FEF08A)
             for (p in engine.dustParticles) {
-                drawCircle(dustTint, radius = p.size * (if (snapshot.weather == WeatherType.DUSTY) 1.6f else 1.1f), center = Offset(p.x * w, p.y * h))
+                drawCircle(dustTint, radius = p.size * (if (snapshot.weather == WeatherType.DUSTY) 1.7f else 1.2f), center = Offset(p.x * w, p.y * h))
             }
             if (snapshot.weather == WeatherType.DUSTY) {
                 drawRect(Color(0x28D97706))
             }
         }
 
-        // 10. Impact Vignette Flash
+        // 10. Subtle Cinema Edge Vignette for Rich Depth & Contrast
+        if (graphicsQuality != GraphicsQuality.LOW) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, Color.Transparent, Color(0x4A060E18)),
+                    center = Offset(w * 0.5f, h * 0.52f),
+                    radius = w * 0.88f
+                )
+            )
+        }
+
+        // 11. Impact Vignette Flash
         if (snapshot.hitFlash > 0.01f) {
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.Transparent, Color(0xFFFF1E1E).copy(alpha = snapshot.hitFlash * 0.48f)),
+                    colors = listOf(Color.Transparent, Color(0xFFFF1E1E).copy(alpha = snapshot.hitFlash * 0.52f)),
                     center = Offset(w * 0.5f, h * 0.5f),
                     radius = w * 0.78f
                 )
@@ -567,10 +665,6 @@ fun HighwayCanvas(
     }
 }
 
-/**
- * Exact 3D curved & uphill/downhill slice projection shared by road strips and all world objects.
- * Returns Triple(centerX, screenY, halfWidth).
- */
 private fun roadSlice(
     z: Float,
     horizonY: Float,
@@ -582,12 +676,12 @@ private fun roadSlice(
     screenWidth: Float
 ): Triple<Float, Float, Float> {
     val depth = (1f - z).coerceIn(0f, 1.05f)
-    val persp = depth.pow(1.85f)
+    val persp = depth.pow(1.80f)
     val bendX = RoadSpline.roadBendOffsetX(snapshot.scrollZ, z, snapshot.biome.curveIntensity) * screenWidth * 0.52f
     val hillY = RoadSpline.hillElevationOffset(snapshot.scrollZ, z, snapshot.biome.hillIntensity) * (bottomY - horizonY) * 0.28f
     val y = horizonY + persp * (bottomY - horizonY) - hillY * (1f - persp * 0.85f)
     val cx = vanishX + playerOffsetPx * persp + bendX
-    val halfW = bottomRoadHalf * (0.04f + persp * 0.96f)
+    val halfW = bottomRoadHalf * (0.045f + persp * 0.955f)
     return Triple(cx, y, halfW)
 }
 
@@ -604,8 +698,9 @@ private fun projectRoadSpline(
 ): Triple<Float, Float, Float> {
     val (cx, y, halfW) = roadSlice(z, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
     val depth = (1f - z).coerceIn(0f, 1.05f)
-    val persp = depth.pow(1.85f)
-    return Triple(cx + lateralRatio * halfW, y, 0.14f + persp * 0.92f)
+    val persp = depth.pow(1.80f)
+    // Enlarged base & perspective scale so sheep, cars, trucks & potholes look big and crisp!
+    return Triple(cx + lateralRatio * halfW, y, 0.24f + persp * 1.38f)
 }
 
 private fun nightStrength(dayTime: Float): Float = when {
@@ -626,73 +721,125 @@ private fun DrawScope.drawRoadHazard(
 ) {
     when (hazard.type) {
         HazardType.POLICE_PATROL -> {
-            val cw = 82f * s
-            val ch = 48f * s
-            drawOval(Color(0x77000000), Offset(x - cw * 0.56f, y - 8f * s), Size(cw * 1.12f, 16f * s))
-            drawRoundRect(Color(0xFFF8FAFC), Offset(x - cw * 0.5f, y - ch), Size(cw, ch * 0.72f), CornerRadius(10f * s, 10f * s))
+            val cw = 114f * s
+            val ch = 66f * s
+            drawOval(Color(0x88000000), Offset(x - cw * 0.56f, y - 10f * s), Size(cw * 1.12f, 22f * s))
+            // Tires
+            drawRoundRect(Color(0xFF0B0F17), Offset(x - cw * 0.46f, y - 24f * s), Size(19f * s, 26f * s), CornerRadius(4f, 4f))
+            drawRoundRect(Color(0xFF0B0F17), Offset(x + cw * 0.46f - 19f * s, y - 24f * s), Size(19f * s, 26f * s), CornerRadius(4f, 4f))
+            // Glossy white body + Iranian green police stripe
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF94A3B8))),
+                topLeft = Offset(x - cw * 0.5f, y - ch),
+                size = Size(cw, ch * 0.72f),
+                cornerRadius = CornerRadius(12f * s, 12f * s)
+            )
             drawRect(Color(0xFF15803D), Offset(x - cw * 0.5f, y - ch * 0.58f), Size(cw, ch * 0.22f))
-            drawRoundRect(Color(0xFFF8FAFC), Offset(x - cw * 0.36f, y - ch * 1.48f), Size(cw * 0.72f, ch * 0.58f), CornerRadius(10f * s, 10f * s))
-            drawRoundRect(Color(0xFF0F172A), Offset(x - cw * 0.28f, y - ch * 1.38f), Size(cw * 0.56f, ch * 0.36f), CornerRadius(5f * s, 5f * s))
+            // Cabin greenhouse
+            drawRoundRect(Color(0xFFF8FAFC), Offset(x - cw * 0.37f, y - ch * 1.48f), Size(cw * 0.74f, ch * 0.58f), CornerRadius(12f * s, 12f * s))
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0F172A))),
+                topLeft = Offset(x - cw * 0.29f, y - ch * 1.38f),
+                size = Size(cw * 0.58f, ch * 0.37f),
+                cornerRadius = CornerRadius(6f * s, 6f * s)
+            )
+            // Tail lights & flashing siren bar with asphalt glow
+            drawRoundRect(Color(0xFFEF4444), Offset(x - cw * 0.46f, y - ch * 0.80f), Size(22f * s, 11f * s), CornerRadius(3f, 3f))
+            drawRoundRect(Color(0xFFEF4444), Offset(x + cw * 0.46f - 22f * s, y - ch * 0.80f), Size(22f * s, 11f * s), CornerRadius(3f, 3f))
             val leftCol = if (sirenFlash) Color(0xFFEF4444) else Color(0xFF2563EB)
             val rightCol = if (sirenFlash) Color(0xFF2563EB) else Color(0xFFEF4444)
-            drawRoundRect(leftCol, Offset(x - 20f * s, y - ch * 1.62f), Size(18f * s, 8f * s), CornerRadius(3f, 3f))
-            drawRoundRect(rightCol, Offset(x + 2f * s, y - ch * 1.62f), Size(18f * s, 8f * s), CornerRadius(3f, 3f))
-            drawCircle(leftCol.copy(alpha = 0.42f), radius = 24f * s, center = Offset(x - 11f * s, y - ch * 1.58f))
-            drawCircle(rightCol.copy(alpha = 0.42f), radius = 24f * s, center = Offset(x + 11f * s, y - ch * 1.58f))
+            drawRoundRect(leftCol, Offset(x - 28f * s, y - ch * 1.62f), Size(25f * s, 11f * s), CornerRadius(4f, 4f))
+            drawRoundRect(rightCol, Offset(x + 3f * s, y - ch * 1.62f), Size(25f * s, 11f * s), CornerRadius(4f, 4f))
+            drawCircle(leftCol.copy(alpha = 0.45f), radius = 34f * s, center = Offset(x - 16f * s, y - ch * 1.58f))
+            drawCircle(rightCol.copy(alpha = 0.45f), radius = 34f * s, center = Offset(x + 16f * s, y - ch * 1.58f))
+            // Siren reflection spilled across asphalt
+            drawOval(leftCol.copy(alpha = 0.22f), Offset(x - cw * 0.65f, y - 16f * s), Size(cw * 0.68f, 32f * s))
+            drawOval(rightCol.copy(alpha = 0.22f), Offset(x - cw * 0.03f, y - 16f * s), Size(cw * 0.68f, 32f * s))
         }
         HazardType.POTHOLE -> {
-            drawOval(Color(0xFF0B0F17), Offset(x - 40f * s, y - 12f * s), Size(80f * s, 24f * s))
-            drawOval(Color(0xFF64748B), Offset(x - 40f * s, y - 12f * s), Size(80f * s, 24f * s), style = Stroke(width = 3f * s))
-            drawOval(Color(0xFF020617), Offset(x - 24f * s, y - 7f * s), Size(48f * s, 14f * s))
+            // Large crumbling asphalt crater with gravel rim
+            drawOval(Color(0xFF475569), Offset(x - 62f * s, y - 19f * s), Size(124f * s, 38f * s))
+            drawOval(Color(0xFF0B0F17), Offset(x - 56f * s, y - 16f * s), Size(112f * s, 32f * s))
+            drawOval(Color(0xFF64748B), Offset(x - 56f * s, y - 16f * s), Size(112f * s, 32f * s), style = Stroke(width = 4f * s))
+            drawOval(Color(0xFF020617), Offset(x - 36f * s, y - 10f * s), Size(72f * s, 20f * s))
+            // Scattered debris pebbles
+            drawCircle(Color(0xFF94A3B8), 3.8f * s, Offset(x - 66f * s, y + 6f * s))
+            drawCircle(Color(0xFF64748B), 3.2f * s, Offset(x + 62f * s, y - 4f * s))
+            drawCircle(Color(0xFF94A3B8), 2.8f * s, Offset(x + 48f * s, y + 14f * s))
         }
         HazardType.CRACK -> {
-            drawPath(
-                Path().apply {
-                    moveTo(x - 48f * s, y)
-                    lineTo(x - 18f * s, y - 7f * s)
-                    lineTo(x + 8f * s, y + 5f * s)
-                    lineTo(x + 44f * s, y - 4f * s)
-                },
-                Color(0xFF090D14),
-                style = Stroke(width = 4.5f * s, cap = StrokeCap.Round)
-            )
+            val main = Path().apply {
+                moveTo(x - 76f * s, y + 2f * s)
+                lineTo(x - 28f * s, y - 11f * s)
+                lineTo(x + 12f * s, y + 8f * s)
+                lineTo(x + 68f * s, y - 6f * s)
+            }
+            drawPath(main, Color(0xFF090D14), style = Stroke(width = 6.5f * s, cap = StrokeCap.Round))
+            // Branching fissure
+            drawLine(Color(0xFF090D14), Offset(x - 28f * s, y - 11f * s), Offset(x - 42f * s, y - 24f * s), 3.5f * s)
+            drawLine(Color(0xFF090D14), Offset(x + 12f * s, y + 8f * s), Offset(x + 26f * s, y + 20f * s), 3.5f * s)
         }
         HazardType.SHEEP_CROSSING -> {
+            // MUCH LARGER fluffy Iranian sheep flock!
             for (k in -1..1) {
-                val sx = x + k * 30f * s
-                val hop = sin(scrollZ * 26f + k * 1.4f) * 3.5f * s
-                drawOval(Color(0x55000000), Offset(sx - 18f * s, y - 5f * s), Size(36f * s, 10f * s))
-                drawLine(Color(0xFF27272A), Offset(sx - 9f * s, y), Offset(sx - 9f * s, y - 14f * s + hop), 3.5f * s)
-                drawLine(Color(0xFF27272A), Offset(sx + 9f * s, y), Offset(sx + 9f * s, y - 14f * s + hop), 3.5f * s)
+                val sx = x + k * 54f * s
+                val hop = sin(scrollZ * 26f + k * 1.4f) * 5.5f * s
+                // Soft contact shadow
+                drawOval(Color(0x66000000), Offset(sx - 30f * s, y - 8f * s), Size(60f * s, 16f * s))
+                // 4 sturdy hooves/legs
+                for (lx in listOf(-18f, -8f, 8f, 18f)) {
+                    drawLine(Color(0xFF27272A), Offset(sx + lx * s, y + 2f * s), Offset(sx + lx * s, y - 22f * s + hop), 5.5f * s, cap = StrokeCap.Round)
+                }
+                // Fluffy multi-puff wool fleece
                 drawOval(
-                    brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFD6D3D1))),
-                    topLeft = Offset(sx - 20f * s, y - 36f * s + hop),
-                    size = Size(40f * s, 26f * s)
+                    brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7E5E4), Color(0xFFA8A29E))),
+                    topLeft = Offset(sx - 34f * s, y - 60f * s + hop),
+                    size = Size(68f * s, 44f * s)
                 )
-                val headX = sx + (if (hazard.moveDir >= 0) 17f else -17f) * s
-                drawCircle(Color(0xFF27272A), 9.5f * s, Offset(headX, y - 28f * s + hop))
+                drawCircle(Color(0xFFFFFFFF), 15f * s, Offset(sx - 16f * s, y - 50f * s + hop))
+                drawCircle(Color(0xFFFFFFFF), 17f * s, Offset(sx + 2f * s, y - 54f * s + hop))
+                drawCircle(Color(0xFFF5F5F4), 14f * s, Offset(sx + 18f * s, y - 48f * s + hop))
+                // Fluffy tail
+                val dir = if (hazard.moveDir >= 0) 1f else -1f
+                drawCircle(Color(0xFFF5F5F4), 8f * s, Offset(sx - dir * 32f * s, y - 40f * s + hop))
+                // Head, drooping ear & cute bright eye
+                val headX = sx + dir * 30f * s
+                val headY = y - 48f * s + hop
+                drawOval(Color(0xFF18181B), Offset(headX - 15f * s, headY - 13f * s), Size(30f * s, 26f * s))
+                drawOval(Color(0xFF27272A), Offset(headX - dir * 14f * s, headY - 2f * s), Size(14f * s, 8f * s))
+                drawCircle(Color.White, 3.2f * s, Offset(headX + dir * 5f * s, headY - 4f * s))
+                drawCircle(Color.Black, 1.8f * s, Offset(headX + dir * 6f * s, headY - 4f * s))
             }
         }
         HazardType.AI_TRACTOR -> {
-            val tw = 74f * s
-            val th = 76f * s
-            drawOval(Color(0x66000000), Offset(x - tw * 0.56f, y - 8f * s), Size(tw * 1.12f, 18f * s))
+            val tw = 112f * s
+            val th = 116f * s
+            drawOval(Color(0x77000000), Offset(x - tw * 0.58f, y - 12f * s), Size(tw * 1.16f, 26f * s))
+            // Tall exhaust pipe with smoke puff
+            drawRect(Color(0xFF334155), Offset(x + tw * 0.24f, y - th * 1.38f), Size(8f * s, th * 0.56f))
+            val ph = (scrollZ * 6f) % 1f
+            drawCircle(Color(0x66CBD5E1), (8f + ph * 12f) * s, Offset(x + tw * 0.28f, y - th * 1.42f - ph * 22f * s))
+            // Tractor engine hood
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(Color(0xFF22C55E), Color(0xFF14532D))),
+                brush = Brush.verticalGradient(listOf(Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF14532D))),
                 topLeft = Offset(x - tw * 0.44f, y - th * 0.85f),
                 size = Size(tw * 0.88f, th * 0.65f),
-                cornerRadius = CornerRadius(8f * s, 8f * s)
+                cornerRadius = CornerRadius(12f * s, 12f * s)
             )
-            drawRect(Color(0xFF1F2937), Offset(x - tw * 0.30f, y - th * 1.18f), Size(tw * 0.60f, th * 0.35f), style = Stroke(width = 4f * s))
+            // Roll cage cab
+            drawRect(Color(0xFF1F2937), Offset(x - tw * 0.30f, y - th * 1.20f), Size(tw * 0.60f, th * 0.36f), style = Stroke(width = 6f * s))
+            drawRect(Color(0xFF16A34A), Offset(x - tw * 0.34f, y - th * 1.24f), Size(tw * 0.68f, 10f * s))
+            // Giant deep-treaded rear tires & bright yellow rims
             for (side in listOf(-1f, 1f)) {
-                drawCircle(Color(0xFF0F172A), 20f * s, Offset(x + side * tw * 0.44f, y - 20f * s))
-                drawCircle(Color(0xFFFACC15), 8f * s, Offset(x + side * tw * 0.44f, y - 20f * s))
+                drawCircle(Color(0xFF0F172A), 30f * s, Offset(x + side * tw * 0.46f, y - 30f * s))
+                drawCircle(Color(0xFF334155), 24f * s, Offset(x + side * tw * 0.46f, y - 30f * s), style = Stroke(width = 5f * s))
+                drawCircle(Color(0xFFFACC15), 12f * s, Offset(x + side * tw * 0.46f, y - 30f * s))
             }
         }
         HazardType.AI_TRUCK -> drawRearPlayerTruck(
             centerX = x,
             groundY = y,
-            scale = s * 0.64f,
+            scale = s * 0.94f,
             bodyColor = Color(0xFF0284C7),
             accentColor = Color(0xFF0369A1),
             cargoCategory = CargoCategory.CEMENT,
@@ -705,34 +852,43 @@ private fun DrawScope.drawRoadHazard(
         HazardType.AI_PAYKAN, HazardType.AI_PRIDE -> {
             val palette = listOf(Color(0xFFE5E7EB), Color(0xFFDC2626), Color(0xFF2563EB), Color(0xFFF59E0B))
             val c = palette[hazard.colorVariant % palette.size]
-            val cLit = lerp(c, Color.White, 0.3f)
-            val cDark = lerp(c, Color.Black, 0.35f)
-            val cw = 78f * s
-            val ch = 46f * s
-            drawOval(Color(0x77000000), Offset(x - cw * 0.56f, y - 8f * s), Size(cw * 1.12f, 16f * s))
-            drawRoundRect(Color(0xFF0B0F17), Offset(x - cw * 0.46f, y - 18f * s), Size(14f * s, 20f * s), CornerRadius(3f, 3f))
-            drawRoundRect(Color(0xFF0B0F17), Offset(x + cw * 0.46f - 14f * s, y - 18f * s), Size(14f * s, 20f * s), CornerRadius(3f, 3f))
+            val cLit = lerp(c, Color.White, 0.34f)
+            val cDark = lerp(c, Color.Black, 0.38f)
+            val cw = 114f * s
+            val ch = 66f * s
+            drawOval(Color(0x88000000), Offset(x - cw * 0.56f, y - 10f * s), Size(cw * 1.12f, 22f * s))
+            drawRoundRect(Color(0xFF0B0F17), Offset(x - cw * 0.46f, y - 24f * s), Size(19f * s, 26f * s), CornerRadius(4f, 4f))
+            drawRoundRect(Color(0xFF0B0F17), Offset(x + cw * 0.46f - 19f * s, y - 24f * s), Size(19f * s, 26f * s), CornerRadius(4f, 4f))
+            // Glossy metallic body
             drawRoundRect(
                 brush = Brush.verticalGradient(listOf(lerp(cLit, Color(0xFF1E293B), nightAlpha * 0.45f), lerp(cDark, Color(0xFF0F172A), nightAlpha * 0.45f))),
                 topLeft = Offset(x - cw * 0.5f, y - ch),
                 size = Size(cw, ch * 0.72f),
-                cornerRadius = CornerRadius(10f * s, 10f * s)
+                cornerRadius = CornerRadius(12f * s, 12f * s)
             )
+            // Specular clearcoat strip
+            drawRoundRect(Color(0x44FFFFFF), Offset(x - cw * 0.44f, y - ch + 4f * s), Size(cw * 0.88f, 6f * s), CornerRadius(3f, 3f))
+            // Side mirrors
+            drawRoundRect(cDark, Offset(x - cw * 0.46f, y - ch * 1.15f), Size(12f * s, 9f * s), CornerRadius(3f, 3f))
+            drawRoundRect(cDark, Offset(x + cw * 0.46f - 12f * s, y - ch * 1.15f), Size(12f * s, 9f * s), CornerRadius(3f, 3f))
+            // Cabin greenhouse
             drawRoundRect(
                 brush = Brush.verticalGradient(listOf(cLit, c)),
                 topLeft = Offset(x - cw * 0.37f, y - ch * 1.50f),
                 size = Size(cw * 0.74f, ch * 0.60f),
-                cornerRadius = CornerRadius(10f * s, 10f * s)
+                cornerRadius = CornerRadius(12f * s, 12f * s)
             )
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0F172A))),
+                brush = Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF0F172A))),
                 topLeft = Offset(x - cw * 0.29f, y - ch * 1.38f),
                 size = Size(cw * 0.58f, ch * 0.38f),
-                cornerRadius = CornerRadius(5f * s, 5f * s)
+                cornerRadius = CornerRadius(6f * s, 6f * s)
             )
-            drawRoundRect(Color(0xFFEF4444), Offset(x - cw * 0.46f, y - ch * 0.80f), Size(16f * s, 8.5f * s), CornerRadius(2f, 2f))
-            drawRoundRect(Color(0xFFEF4444), Offset(x + cw * 0.46f - 16f * s, y - ch * 0.80f), Size(16f * s, 8.5f * s), CornerRadius(2f, 2f))
-            drawRect(Color.White, Offset(x - 14f * s, y - ch * 0.74f), Size(28f * s, 7f * s))
+            // Glowing LED tail lights & Iranian license plate
+            drawRoundRect(Color(0xFFFF3B30), Offset(x - cw * 0.46f, y - ch * 0.80f), Size(22f * s, 11f * s), CornerRadius(3f, 3f))
+            drawRoundRect(Color(0xFFFF3B30), Offset(x + cw * 0.46f - 22f * s, y - ch * 0.80f), Size(22f * s, 11f * s), CornerRadius(3f, 3f))
+            drawRect(Color.White, Offset(x - 20f * s, y - ch * 0.74f), Size(40f * s, 10f * s))
+            drawRect(Color(0xFF1D4ED8), Offset(x - 20f * s, y - ch * 0.74f), Size(6f * s, 10f * s))
         }
     }
 }

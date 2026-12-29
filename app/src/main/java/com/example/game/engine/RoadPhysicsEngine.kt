@@ -1,5 +1,6 @@
 package com.example.game.engine
 
+import com.example.audio.NaserVoiceEvent
 import com.example.game.model.DriveGear
 import com.example.game.model.RoadBiome
 import com.example.game.model.TruckSpec
@@ -116,7 +117,9 @@ data class DrivingSnapshot(
     val scrollZ: Float = 0f,
     val elapsedSec: Float = 0f,
     val targetTimeSec: Float = 120f,
-    val cameraOrbitX: Float = 0f
+    val cameraOrbitX: Float = 0f,
+    val voiceEvent: NaserVoiceEvent? = null,
+    val voiceEventSeq: Int = 0
 )
 
 /**
@@ -191,10 +194,28 @@ class RoadPhysicsEngine(
     private var targetCityLabel = "قم"
     private var originCityLabel = "تهران"
     private var activeBiome = RoadBiome.DESERT_HIGHWAY
+    private var voiceSeq = 0
+    private var highSpeedVoiceCd = 0f
+    private var brakeVoiceCd = 0f
+    private var lowFuelVoiceSaid = false
+    private var nightVoiceSaid = false
+    private var scoldVoiceCd = 0f
+    private var potholeVoiceCd = 0f
 
     var throttlePressed: Boolean = false
     var brakePressed: Boolean = false
     var steerInput: Float = 0f
+
+    private fun emitVoice(event: NaserVoiceEvent) {
+        voiceSeq += 1
+        state = state.copy(
+            voiceEvent = event,
+            voiceEventSeq = voiceSeq,
+            cbSpeakerFa = "ناصر شوفر",
+            cbMessageFa = event.subtitleFa
+        )
+        cbTimer = 4.2f
+    }
 
     fun resetTrip(
         truck: TruckSpec,
@@ -252,6 +273,12 @@ class RoadPhysicsEngine(
         throttlePressed = false
         brakePressed = false
         steerInput = 0f
+        highSpeedVoiceCd = 2f
+        brakeVoiceCd = 2f
+        lowFuelVoiceSaid = false
+        nightVoiceSaid = false
+        scoldVoiceCd = 2f
+        potholeVoiceCd = 1f
 
         for (i in propsPool.indices) propsPool[i].active = false
         for (i in hazardsPool.indices) hazardsPool[i].active = false
@@ -369,13 +396,27 @@ class RoadPhysicsEngine(
             if (cbTimer <= 0f) state = state.copy(cbMessageFa = null)
         }
         if (fineCooldown > 0f) fineCooldown -= dt
+        if (highSpeedVoiceCd > 0f) highSpeedVoiceCd -= dt
+        if (brakeVoiceCd > 0f) brakeVoiceCd -= dt
+        if (scoldVoiceCd > 0f) scoldVoiceCd -= dt
+        if (potholeVoiceCd > 0f) potholeVoiceCd -= dt
 
         when (state.phase) {
             TripPhase.LOADING -> {
                 val p = state.phaseProgress + dt * 0.48f
                 state = if (p >= 1f) {
                     alertTimer = 2.2f
-                    state.copy(phase = TripPhase.DRIVING, phaseProgress = 1f, statusAlertFa = "بارگیری تمام شد! رقیب جلوئه، گازشو بگیر!")
+                    voiceSeq += 1
+                    cbTimer = 4.2f
+                    state.copy(
+                        phase = TripPhase.DRIVING,
+                        phaseProgress = 1f,
+                        statusAlertFa = "بارگیری تمام شد! رقیب جلوئه، گازشو بگیر!",
+                        voiceEvent = NaserVoiceEvent.START_DRIVE,
+                        voiceEventSeq = voiceSeq,
+                        cbSpeakerFa = "ناصر شوفر",
+                        cbMessageFa = NaserVoiceEvent.START_DRIVE.subtitleFa
+                    )
                 } else state.copy(phaseProgress = p)
                 return
             }
@@ -457,6 +498,35 @@ class RoadPhysicsEngine(
         val fuelBurn = if (abs(speed) > 1f) (0.24f + abs(speed) / maxSpeedKmh * 0.60f) * fuelBurnFactor * uphillFuelExtra * dt else 0.03f * dt
         val nextFuel = (state.fuel - fuelBurn).coerceAtLeast(0f)
 
+        // Voice trigger: Low Fuel
+        if (nextFuel / state.maxFuel < 0.24f && !lowFuelVoiceSaid) {
+            lowFuelVoiceSaid = true
+            emitVoice(NaserVoiceEvent.LOW_FUEL)
+        } else if (nextFuel / state.maxFuel > 0.45f) {
+            lowFuelVoiceSaid = false
+        }
+
+        // Voice trigger: Hard Braking at speed
+        if (brakePressed && speed > 52f && brakeVoiceCd <= 0f) {
+            brakeVoiceCd = 11f
+            emitVoice(NaserVoiceEvent.BRAKE)
+        }
+
+        // Voice trigger: High Speed warning
+        if (speed > 86f && highSpeedVoiceCd <= 0f) {
+            highSpeedVoiceCd = 16f
+            emitVoice(NaserVoiceEvent.HIGH_SPEED)
+        }
+
+        // Voice trigger: Nightfall monologue
+        val isNightNow = nextDayTime < 0.21f || nextDayTime > 0.74f
+        if (isNightNow && !nightVoiceSaid) {
+            nightVoiceSaid = true
+            emitVoice(NaserVoiceEvent.NIGHT)
+        } else if (!isNightNow && nextDayTime in 0.30f..0.65f) {
+            nightVoiceSaid = false
+        }
+
         // Roadside Props & Police radar check
         val zDelta = speed * dt * 0.0086f
         var nearGas = false
@@ -477,11 +547,16 @@ class RoadPhysicsEngine(
                     fineCooldown = 6f
                     policeFines += 85
                     hitFlash = 0.45f
-                    state = state.copy(
-                        cbSpeakerFa = "پلیس راه (بی‌سیم)",
-                        cbMessageFa = "توقف کنید! سرعت غیرمجاز در جاده: جریمه ۸۵ سکه ثبت شد!"
-                    )
-                    cbTimer = 3.8f
+                    if (scoldVoiceCd <= 0f) {
+                        scoldVoiceCd = 8f
+                        emitVoice(NaserVoiceEvent.SCOLD)
+                    } else {
+                        state = state.copy(
+                            cbSpeakerFa = "پلیس راه (بی‌سیم)",
+                            cbMessageFa = "توقف کنید! سرعت غیرمجاز در جاده: جریمه ۸۵ سکه ثبت شد!"
+                        )
+                        cbTimer = 3.8f
+                    }
                 }
             }
             if (prop.z < -0.08f || prop.z > 1.18f) prop.active = false
@@ -546,6 +621,20 @@ class RoadPhysicsEngine(
                         else -> "اوووه! تصادف! فرمون رو نگه دار!"
                     }
                 )
+                when (h.type) {
+                    HazardType.POTHOLE, HazardType.CRACK -> {
+                        if (potholeVoiceCd <= 0f) {
+                            potholeVoiceCd = 6f
+                            emitVoice(NaserVoiceEvent.POTHOLE)
+                        }
+                    }
+                    else -> {
+                        if (scoldVoiceCd <= 0f) {
+                            scoldVoiceCd = 6.5f
+                            emitVoice(NaserVoiceEvent.SCOLD)
+                        }
+                    }
+                }
             }
             if (h.z < -0.08f || h.z > 1.2f) h.active = false
         }

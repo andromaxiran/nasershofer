@@ -737,13 +737,24 @@ fun DrawScope.drawRearPlayerTruck(
 
         // Glowing dual tail/brake light clusters with volumetric bloom
         val tailCore = if (brakeActive) Color(0xFFFF453A) else Color(0xFFB91C1C)
+        if (brakeActive) {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x66FF2D20), Color(0x22FF2D20), Color.Transparent),
+                    center = Offset(centerX, y + 6f * scale),
+                    radius = tw * 0.58f
+                ),
+                topLeft = Offset(centerX - tw * 0.58f, y - 16f * scale),
+                size = Size(tw * 1.16f, 46f * scale)
+            )
+        }
         for (side in listOf(-1f, 1f)) {
             val lx = if (side < 0) centerX - tw * 0.46f else centerX + tw * 0.46f - 28f * scale
             val lc = Offset(lx + 14f * scale, y - 32f * scale)
             if (brakeActive) {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xCCFF2D20), Color.Transparent), lc, 38f * scale),
-                    radius = 38f * scale,
+                    brush = Brush.radialGradient(listOf(Color(0xCCFF2D20), Color.Transparent), lc, 42f * scale),
+                    radius = 42f * scale,
                     center = lc
                 )
             }

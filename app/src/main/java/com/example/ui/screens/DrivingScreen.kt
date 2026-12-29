@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.NaserVoiceEvent
 import com.example.data.local.GameSettings
 import com.example.data.local.PlayerProfileEntity
 import com.example.data.local.TruckStateEntity
@@ -104,6 +106,7 @@ fun DrivingScreen(
     summary: DeliverySummary?,
     onHornSound: () -> Unit,
     onCrashSound: () -> Unit,
+    onVoiceEvent: (NaserVoiceEvent) -> Unit,
     onFinishDelivery: (damagePercent: Int, remainingFuel: Float, timeRemainingRatio: Float, hornsUsed: Int, rivalWon: Boolean, policeFines: Int) -> Unit,
     onQuickRefuel: (currentFuel: Float, currentDamage: Float) -> Unit,
     onQuickRepair: (currentFuel: Float, currentDamage: Float) -> Unit,
@@ -125,9 +128,11 @@ fun DrivingScreen(
     var brakeHeld by remember { mutableStateOf(false) }
     var steerDrag by remember { mutableFloatStateOf(0f) }
     var prevHitFlash by remember { mutableFloatStateOf(0f) }
+    var prevVoiceSeq by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(trip.cargo.id, profile.selectedTruckId) {
         finishedReported = false
+        prevVoiceSeq = 0
         engine.resetTrip(
             truck = truckSpec,
             engineLevel = truckState?.engineLevel ?: 1,
@@ -173,6 +178,10 @@ fun DrivingScreen(
                         }
                     }
                     prevHitFlash = s.hitFlash
+                    if (s.voiceEventSeq != prevVoiceSeq) {
+                        prevVoiceSeq = s.voiceEventSeq
+                        s.voiceEvent?.let { onVoiceEvent(it) }
+                    }
                     snapshot = s
 
                     if (s.phase == TripPhase.COMPLETED && !finishedReported) {

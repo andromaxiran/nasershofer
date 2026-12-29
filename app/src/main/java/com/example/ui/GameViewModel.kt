@@ -141,7 +141,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (stage.requiresUpgrade) {
             val selected = trucks.value.firstOrNull { it.truckId == profile.value.selectedTruckId }
             if (selected != null && selected.engineLevel < 2 && selected.brakeLevel < 2) {
-                showToast("اوستا کریم منتظر ارتقای موتور یا ترمز کامیون است!")
+                showToast("اکبر مکانیک منتظر ارتقای موتور یا ترمز کامیون است!")
                 navigateTo(GameRoute.UPGRADE)
                 return
             }

@@ -149,6 +149,8 @@ fun CargoMarketScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.padding(12.dp)
                         ) {
+                            CharacterAvatar(characterId = CharacterId.CARGO_BOSS, size = 44.dp, borderColor = PersianTurquoise)
+                            Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("سفارش فعال: ${active.titleFa}", style = MaterialTheme.typography.titleSmall, color = LapisNavy, fontWeight = FontWeight.ExtraBold)
                                 Text(
@@ -214,7 +216,7 @@ fun CargoMarketScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CharacterAvatar(characterId = cargo.customerId, size = 48.dp, borderColor = cargo.category.badgeColor)
+                            CharacterAvatar(characterId = CharacterId.CARGO_BOSS, size = 48.dp, borderColor = cargo.category.badgeColor)
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(cargo.titleFa, style = MaterialTheme.typography.titleMedium, color = LapisNavy, fontWeight = FontWeight.ExtraBold)

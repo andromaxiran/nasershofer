@@ -23,6 +23,7 @@ import com.example.game.engine.DrivingSnapshot
 import com.example.game.engine.HazardType
 import com.example.game.engine.RoadHazard
 import com.example.game.engine.RoadPhysicsEngine
+import com.example.game.engine.RoadProp
 import com.example.game.engine.RoadSpline
 import com.example.game.engine.RoadsideType
 import com.example.game.model.CameraMode
@@ -504,123 +505,158 @@ fun HighwayCanvas(
         }
 
         // 4. Pooled Giant Roadside Landmarks (back-to-front) + continuous power cables
-        val sortedProps = engine.propsPool.filter { it.active }.sortedByDescending { it.z }
+        //    Overhead gantries are separated so they depth-sort accurately with vehicles and pass OVER the truck.
+        val sortedProps = engine.propsPool.filter { it.active && it.type != RoadsideType.OVERHEAD_GANTRY }.sortedByDescending { it.z }
+        val overheadGantries = engine.propsPool.filter { it.active && it.type == RoadsideType.OVERHEAD_GANTRY }.sortedByDescending { it.z }
         val prevPylonTop = mutableMapOf<Float, Offset>()
         for (prop in sortedProps) {
-            if (prop.type == RoadsideType.OVERHEAD_GANTRY) {
-                val (lx, ly, s) = projectRoadSpline(prop.z, -1.25f, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-                val (rx, _, _) = projectRoadSpline(prop.z, 1.25f, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-                val gantryH = 225f * s
-                val barTop = ly - gantryH
-                val beamH = 16f * s
-                drawRect(Color(0xFF94A3B8), Offset(lx - 7f * s, barTop), Size(14f * s, gantryH))
-                drawRect(Color(0xFF94A3B8), Offset(rx - 7f * s, barTop), Size(14f * s, gantryH))
-                drawRect(Color(0xFFCBD5E1), Offset(lx - 7f * s, barTop), Size((rx - lx) + 14f * s, beamH))
-                val bw = ((rx - lx) * 0.62f).coerceAtLeast(60f * s)
-                val bh = 52f * s
-                val bx = (lx + rx) * 0.5f - bw * 0.5f
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(Color(0xFF0E7C7B), Color(0xFF065F46))),
-                    topLeft = Offset(bx, barTop - bh * 0.35f),
-                    size = Size(bw, bh),
-                    cornerRadius = CornerRadius(7f * s, 7f * s)
-                )
-                drawRoundRect(Color.White, Offset(bx + 3f * s, barTop - bh * 0.35f + 3f * s), Size(bw - 6f * s, bh - 6f * s), CornerRadius(5f * s, 5f * s), style = Stroke(width = 2.2f * s))
-                if (s > 0.28f) {
-                    signPaint.textSize = (16f * s).coerceAtLeast(10f)
-                    drawContext.canvas.nativeCanvas.drawText(prop.signText, (lx + rx) * 0.5f, barTop + bh * 0.28f, signPaint)
-                }
-            } else {
-                val lateral = prop.side * (1.58f + prop.extraOffset + (prop.variant % 2) * 0.18f)
-                val (px, py, ps) = projectRoadSpline(prop.z, lateral, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-                if (prop.type == RoadsideType.POWER_PYLON) {
-                    val topCenter = Offset(px, py - 278f * ps * prop.scaleMul * 0.80f)
-                    prevPylonTop[prop.side]?.let { prev ->
-                        val cableCol = lerp(Color(0x881E293B), Color(0x4494A3B8), nightAlpha)
-                        for (dx in listOf(-46f, 46f)) {
-                            val wire = Path().apply {
-                                moveTo(prev.x + dx * 0.4f, prev.y)
-                                quadraticTo((prev.x + topCenter.x) * 0.5f, (prev.y + topCenter.y) * 0.5f + 32f * ps, topCenter.x + dx * ps, topCenter.y)
-                            }
-                            drawPath(wire, cableCol, style = Stroke(width = (1.6f * ps + 0.8f)))
+            val lateral = prop.side * (1.58f + prop.extraOffset + (prop.variant % 2) * 0.18f)
+            val (px, py, ps) = projectRoadSpline(prop.z, lateral, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+            if (prop.type == RoadsideType.POWER_PYLON) {
+                val topCenter = Offset(px, py - 278f * ps * prop.scaleMul * 0.80f)
+                prevPylonTop[prop.side]?.let { prev ->
+                    val cableCol = lerp(Color(0x881E293B), Color(0x4494A3B8), nightAlpha)
+                    for (dx in listOf(-46f, 46f)) {
+                        val wire = Path().apply {
+                            moveTo(prev.x + dx * 0.4f, prev.y)
+                            quadraticTo((prev.x + topCenter.x) * 0.5f, (prev.y + topCenter.y) * 0.5f + 32f * ps, topCenter.x + dx * ps, topCenter.y)
                         }
+                        drawPath(wire, cableCol, style = Stroke(width = (1.6f * ps + 0.8f)))
                     }
-                    prevPylonTop[prop.side] = topCenter
                 }
-                drawGiantRoadsideProp(prop, biome, px, py, ps, nightAlpha, signPaint, snapshot.elapsedSec, snapshot.policeSirenFlash)
+                prevPylonTop[prop.side] = topCenter
+            }
+            drawGiantRoadsideProp(prop, biome, px, py, ps, nightAlpha, signPaint, snapshot.elapsedSec, snapshot.policeSirenFlash)
+        }
+
+        // 5A. Flat ground-level markings/hazards (potholes, cracks) & overhead gantry shadows ALWAYS under wheels
+        val sortedHazards = engine.hazardsPool.filter { it.active && it.z <= 0.95f }.sortedByDescending { it.z }
+        for (hazard in sortedHazards) {
+            if (hazard.type == HazardType.POTHOLE || hazard.type == HazardType.CRACK) {
+                val (hx, hy, hs) = projectVehicleSpline(hazard.z, hazard.laneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+                drawRoadHazard(hazard, hx, hy, hs, nightAlpha, snapshot.scrollZ, snapshot.policeSirenFlash)
+            }
+        }
+        for (gantry in overheadGantries) {
+            drawOverheadGantryShadow(gantry, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w, nightAlpha)
+        }
+
+        // 5B. Unified back-to-front depth sort for vehicles, sheep, rival truck, player truck & overhead gantries
+        //     Ties sort gantries AFTER vehicles so any gantry reaching a vehicle sweeps OVER its roof.
+        val playerGroundY = when (cameraMode) {
+            CameraMode.THIRD_PERSON -> h * 0.88f
+            CameraMode.FREE -> h * 0.75f
+            CameraMode.CABIN -> h * 0.88f
+        }
+        val playerDepthRatio = ((playerGroundY - horizonY) / (h - horizonY).coerceAtLeast(1f)).coerceIn(0.01f, 1f)
+        val playerZ = 1f - playerDepthRatio.pow(1f / 1.80f)
+
+        val renderQueue = ArrayList<RoadLayerItem>(overheadGantries.size + sortedHazards.size + 2)
+        for (gantry in overheadGantries) {
+            renderQueue.add(RoadLayerItem.Gantry(gantry))
+        }
+        for (hazard in sortedHazards) {
+            if (hazard.type != HazardType.POTHOLE && hazard.type != HazardType.CRACK) {
+                renderQueue.add(RoadLayerItem.Hazard(hazard))
+            }
+        }
+        if (snapshot.rivalVisibleZ in 0.12f..0.95f) {
+            renderQueue.add(RoadLayerItem.Rival(snapshot.rivalVisibleZ))
+        }
+        if (cameraMode != CameraMode.CABIN) {
+            renderQueue.add(RoadLayerItem.Player(playerZ))
+        }
+        renderQueue.sortWith(compareByDescending<RoadLayerItem> { it.z }.thenBy { it.drawOrder })
+
+        for (item in renderQueue) {
+            when (item) {
+                is RoadLayerItem.Gantry -> drawOverheadGantry(
+                    prop = item.prop,
+                    cameraMode = cameraMode,
+                    horizonY = horizonY,
+                    bottomY = h,
+                    vanishX = vanishX,
+                    playerOffsetPx = playerOffsetPx,
+                    bottomRoadHalf = bottomRoadHalf,
+                    snapshot = snapshot,
+                    screenWidth = w,
+                    nightAlpha = nightAlpha,
+                    signPaint = signPaint
+                )
+                is RoadLayerItem.Hazard -> {
+                    val (hx, hy, hs) = projectVehicleSpline(item.hazard.z, item.hazard.laneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+                    drawRoadHazard(item.hazard, hx, hy, hs, nightAlpha, snapshot.scrollZ, snapshot.policeSirenFlash)
+                }
+                is RoadLayerItem.Rival -> {
+                    val (rx, ry, rs) = projectVehicleSpline(item.z, snapshot.rivalLaneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+                    drawRearPlayerTruck(
+                        centerX = rx,
+                        groundY = ry,
+                        scale = rs * 0.98f,
+                        bodyColor = Color(0xFFB91C1C),
+                        accentColor = Color(0xFF7F1D1D),
+                        cargoCategory = CargoCategory.STEEL,
+                        headlightsOn = nightAlpha > 0.35f,
+                        brakeActive = false,
+                        tiltDeg = snapshot.curveAtPlayer * 3.5f,
+                        bumpY = 0f,
+                        wheelSpin = snapshot.scrollZ * 10f
+                    )
+                    if (rs > 0.22f) {
+                        val badgeY = ry - 185f * rs
+                        val badgeScale = rs.coerceIn(0.45f, 1.0f)
+                        drawRoundRect(
+                            color = Color(0xEEB91C1C),
+                            topLeft = Offset(rx - 36f * badgeScale, badgeY - 13f * badgeScale),
+                            size = Size(72f * badgeScale, 25f * badgeScale),
+                            cornerRadius = CornerRadius(12f * badgeScale, 12f * badgeScale)
+                        )
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(rx - 36f * badgeScale, badgeY - 13f * badgeScale),
+                            size = Size(72f * badgeScale, 25f * badgeScale),
+                            cornerRadius = CornerRadius(12f * badgeScale, 12f * badgeScale),
+                            style = Stroke(width = 2f * badgeScale)
+                        )
+                        signPaint.textSize = (15f * badgeScale).coerceIn(9f, 18f)
+                        drawContext.canvas.nativeCanvas.drawText("رقیب", rx, badgeY + 5f * badgeScale, signPaint)
+                    }
+                }
+                is RoadLayerItem.Player -> when (cameraMode) {
+                    CameraMode.THIRD_PERSON -> drawRearPlayerTruck(
+                        centerX = w * 0.5f,
+                        groundY = h * 0.88f,
+                        scale = (w / 295f).coerceIn(1.12f, 1.92f),
+                        bodyColor = colorOption.primary,
+                        accentColor = colorOption.accent,
+                        cargoCategory = cargoCategory,
+                        headlightsOn = snapshot.headlightsOn,
+                        brakeActive = brakePressed || snapshot.handbrakeOn,
+                        tiltDeg = snapshot.steerAngle * 5.8f - snapshot.curveAtPlayer * 2.8f,
+                        bumpY = snapshot.bumpOffset,
+                        wheelSpin = snapshot.scrollZ * 12f
+                    )
+                    CameraMode.FREE -> drawRearPlayerTruck(
+                        centerX = w * 0.5f + orbitShift * 0.35f,
+                        groundY = h * 0.75f,
+                        scale = (w / 370f).coerceIn(0.84f, 1.44f),
+                        bodyColor = colorOption.primary,
+                        accentColor = colorOption.accent,
+                        cargoCategory = cargoCategory,
+                        headlightsOn = snapshot.headlightsOn,
+                        brakeActive = brakePressed || snapshot.handbrakeOn,
+                        tiltDeg = snapshot.steerAngle * 4.8f + snapshot.cameraOrbitX * 6f,
+                        bumpY = snapshot.bumpOffset * 0.6f,
+                        wheelSpin = snapshot.scrollZ * 12f
+                    )
+                    CameraMode.CABIN -> Unit
+                }
             }
         }
 
-        // 5. BIGGER Rival Freight Truck racing on the curved & sloped highway
-        if (snapshot.rivalVisibleZ in 0.12f..0.98f) {
-            val (rx, ry, rs) = projectRoadSpline(snapshot.rivalVisibleZ, snapshot.rivalLaneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-            drawRearPlayerTruck(
-                centerX = rx,
-                groundY = ry,
-                scale = rs * 0.98f,
-                bodyColor = Color(0xFFB91C1C),
-                accentColor = Color(0xFF7F1D1D),
-                cargoCategory = CargoCategory.STEEL,
-                headlightsOn = nightAlpha > 0.35f,
-                brakeActive = false,
-                tiltDeg = snapshot.curveAtPlayer * 3.5f,
-                bumpY = 0f,
-                wheelSpin = snapshot.scrollZ * 10f
-            )
-            val badgeY = ry - 185f * rs
-            drawRoundRect(
-                color = Color(0xEEB91C1C),
-                topLeft = Offset(rx - 36f * rs.coerceAtLeast(0.55f), badgeY - 14f),
-                size = Size(72f * rs.coerceAtLeast(0.55f), 26f),
-                cornerRadius = CornerRadius(13f, 13f)
-            )
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(rx - 36f * rs.coerceAtLeast(0.55f), badgeY - 14f),
-                size = Size(72f * rs.coerceAtLeast(0.55f), 26f),
-                cornerRadius = CornerRadius(13f, 13f),
-                style = Stroke(width = 2f)
-            )
-            signPaint.textSize = (15f * rs.coerceAtLeast(0.8f)).coerceAtMost(18f)
-            drawContext.canvas.nativeCanvas.drawText("رقیب", rx, badgeY + 5f, signPaint)
-        }
-
-        // 6. BIGGER, Richer Road Hazards, Fluffy Sheep, Tractors, Police & Iranian Cars
-        val sortedHazards = engine.hazardsPool.filter { it.active }.sortedByDescending { it.z }
-        for (hazard in sortedHazards) {
-            val (hx, hy, hs) = projectRoadSpline(hazard.z, hazard.laneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-            drawRoadHazard(hazard, hx, hy, hs, nightAlpha, snapshot.scrollZ, snapshot.policeSirenFlash)
-        }
-
-        // 7. BIGGER Heroic Player Truck / Free Orbit / Luxury Cockpit Cabin
-        when (cameraMode) {
-            CameraMode.THIRD_PERSON -> drawRearPlayerTruck(
-                centerX = w * 0.5f,
-                groundY = h * 0.88f,
-                scale = (w / 295f).coerceIn(1.12f, 1.92f),
-                bodyColor = colorOption.primary,
-                accentColor = colorOption.accent,
-                cargoCategory = cargoCategory,
-                headlightsOn = snapshot.headlightsOn,
-                brakeActive = brakePressed || snapshot.handbrakeOn,
-                tiltDeg = snapshot.steerAngle * 5.8f - snapshot.curveAtPlayer * 2.8f,
-                bumpY = snapshot.bumpOffset,
-                wheelSpin = snapshot.scrollZ * 12f
-            )
-            CameraMode.FREE -> drawRearPlayerTruck(
-                centerX = w * 0.5f + orbitShift * 0.35f,
-                groundY = h * 0.75f,
-                scale = (w / 370f).coerceIn(0.84f, 1.44f),
-                bodyColor = colorOption.primary,
-                accentColor = colorOption.accent,
-                cargoCategory = cargoCategory,
-                headlightsOn = snapshot.headlightsOn,
-                brakeActive = brakePressed || snapshot.handbrakeOn,
-                tiltDeg = snapshot.steerAngle * 4.8f + snapshot.cameraOrbitX * 6f,
-                bumpY = snapshot.bumpOffset * 0.6f,
-                wheelSpin = snapshot.scrollZ * 12f
-            )
-            CameraMode.CABIN -> drawLuxuryCabinInterior(
+        // 6. Luxury Cockpit Cabin Frame (always foreground over windshield & passing overhead gantries)
+        if (cameraMode == CameraMode.CABIN) {
+            drawLuxuryCabinInterior(
                 speedKmh = snapshot.speedKmh,
                 rpmRatio = snapshot.rpmRatio,
                 steerAngle = snapshot.steerAngle,
@@ -690,6 +726,166 @@ fun HighwayCanvas(
     }
 }
 
+private sealed interface RoadLayerItem {
+    val z: Float
+    val drawOrder: Int
+
+    class Hazard(val hazard: RoadHazard) : RoadLayerItem {
+        override val z: Float get() = hazard.z
+        override val drawOrder: Int get() = 0
+    }
+
+    class Rival(override val z: Float) : RoadLayerItem {
+        override val drawOrder: Int get() = 0
+    }
+
+    class Player(override val z: Float) : RoadLayerItem {
+        override val drawOrder: Int get() = 0
+    }
+
+    class Gantry(val prop: RoadProp) : RoadLayerItem {
+        override val z: Float get() = prop.z
+        override val drawOrder: Int get() = 1
+    }
+}
+
+private fun DrawScope.drawOverheadGantryShadow(
+    prop: RoadProp,
+    horizonY: Float,
+    bottomY: Float,
+    vanishX: Float,
+    playerOffsetPx: Float,
+    bottomRoadHalf: Float,
+    snapshot: DrivingSnapshot,
+    screenWidth: Float,
+    nightAlpha: Float
+) {
+    val (lx, ly, s) = projectRoadSpline(prop.z, -1.16f, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
+    val (rx, _, _) = projectRoadSpline(prop.z, 1.16f, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
+    val shadowH = (18f * s).coerceAtLeast(3f)
+    drawRect(
+        color = Color.Black.copy(alpha = (0.30f * (1f - nightAlpha * 0.6f)).coerceAtLeast(0.08f)),
+        topLeft = Offset(lx, ly - shadowH * 0.5f),
+        size = Size((rx - lx).coerceAtLeast(1f), shadowH)
+    )
+}
+
+private fun DrawScope.drawOverheadGantry(
+    prop: RoadProp,
+    cameraMode: CameraMode,
+    horizonY: Float,
+    bottomY: Float,
+    vanishX: Float,
+    playerOffsetPx: Float,
+    bottomRoadHalf: Float,
+    snapshot: DrivingSnapshot,
+    screenWidth: Float,
+    nightAlpha: Float,
+    signPaint: Paint
+) {
+    val (lx, ly, s) = projectRoadSpline(prop.z, -1.25f, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
+    val (rx, _, _) = projectRoadSpline(prop.z, 1.25f, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
+    val spanW = (rx - lx).coerceAtLeast(16f)
+
+    // True overhead perspective projection: as z approaches the camera, the gantry beam rises UPWARD
+    // above all trucks/cars and sweeps off the top edge of the screen.
+    val heightRatio = if (cameraMode == CameraMode.CABIN) 1.48f else 1.42f
+    val gantryH = (ly - horizonY).coerceAtLeast(1f) * heightRatio
+    val nearLift = if (prop.z < 0.14f) ((0.14f - prop.z) / 0.22f).coerceIn(0f, 1f) * bottomY * 0.28f else 0f
+    val barTop = ly - gantryH - nearLift
+
+    val beamH = (14f * s + spanW * 0.012f).coerceIn(4f, 38f)
+    val pillarW = (14f * s).coerceIn(3f, 34f)
+    val steelDark = lerp(Color(0xFF475569), Color(0xFF1E293B), nightAlpha * 0.65f)
+    val steelMid = lerp(Color(0xFF94A3B8), Color(0xFF334155), nightAlpha * 0.6f)
+    val steelLit = lerp(Color(0xFFE2E8F0), Color(0xFF64748B), nightAlpha * 0.6f)
+
+    // Support pillars with concrete footings anchored on outer shoulders
+    for (px in listOf(lx, rx)) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                listOf(steelDark, steelLit, steelDark),
+                startX = px - pillarW * 0.5f,
+                endX = px + pillarW * 0.5f
+            ),
+            topLeft = Offset(px - pillarW * 0.5f, barTop),
+            size = Size(pillarW, (ly - barTop).coerceAtLeast(0f))
+        )
+        drawRect(
+            color = lerp(Color(0xFF64748B), Color(0xFF1E293B), nightAlpha * 0.6f),
+            topLeft = Offset(px - pillarW * 0.85f, ly - 10f * s),
+            size = Size(pillarW * 1.7f, 12f * s)
+        )
+    }
+
+    // Horizontal steel truss crossbar with diagonal X-bracing
+    drawRect(steelMid, Offset(lx - pillarW * 0.5f, barTop), Size(spanW + pillarW, beamH))
+    drawLine(steelLit, Offset(lx - pillarW * 0.5f, barTop), Offset(rx + pillarW * 0.5f, barTop), strokeWidth = (2.4f * s).coerceIn(1f, 5f))
+    drawLine(steelDark, Offset(lx - pillarW * 0.5f, barTop + beamH), Offset(rx + pillarW * 0.5f, barTop + beamH), strokeWidth = (2.4f * s).coerceIn(1f, 5f))
+    if (s > 0.25f) {
+        val bays = 8
+        val bayW = spanW / bays
+        val trussStroke = (1.6f * s).coerceIn(0.8f, 3.2f)
+        for (i in 0 until bays) {
+            val x0 = lx + i * bayW
+            val x1 = x0 + bayW
+            drawLine(steelDark, Offset(x0, barTop), Offset(x1, barTop + beamH), strokeWidth = trussStroke)
+            drawLine(steelDark, Offset(x0, barTop + beamH), Offset(x1, barTop), strokeWidth = trussStroke)
+        }
+    }
+
+    // Iconic green Iranian highway overhead signboard
+    val bw = (spanW * 0.62f).coerceAtLeast(52f * s)
+    val bh = (bw * 0.165f).coerceIn(14f, 185f)
+    val bx = (lx + rx) * 0.5f - bw * 0.5f
+    val signTop = barTop - bh * 0.42f
+
+    // Skip drawing signboard & text once completely scrolled above the top edge
+    if (signTop + bh < -24f) return
+
+    // Night floodlight glow above signboard so destination stays legible
+    if (nightAlpha > 0.25f) {
+        drawOval(
+            color = Color(0x33FEF08A).copy(alpha = 0.28f * nightAlpha),
+            topLeft = Offset(bx - bw * 0.06f, signTop - bh * 0.25f),
+            size = Size(bw * 1.12f, bh * 1.5f)
+        )
+    }
+
+    // Soft shadow behind signboard
+    drawRoundRect(
+        color = Color(0x44000000),
+        topLeft = Offset(bx, signTop + (5f * s).coerceAtLeast(2f)),
+        size = Size(bw, bh),
+        cornerRadius = CornerRadius(7f * s, 7f * s)
+    )
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(
+                lerp(Color(0xFF0E7C7B), Color(0xFF0B4F4E), nightAlpha * 0.45f),
+                lerp(Color(0xFF065F46), Color(0xFF043B2C), nightAlpha * 0.45f)
+            )
+        ),
+        topLeft = Offset(bx, signTop),
+        size = Size(bw, bh),
+        cornerRadius = CornerRadius(7f * s, 7f * s)
+    )
+    val borderInset = (3f * s).coerceIn(1.5f, 8f)
+    drawRoundRect(
+        color = lerp(Color.White, Color(0xFFCBD5E1), nightAlpha * 0.35f),
+        topLeft = Offset(bx + borderInset, signTop + borderInset),
+        size = Size((bw - borderInset * 2f).coerceAtLeast(2f), (bh - borderInset * 2f).coerceAtLeast(2f)),
+        cornerRadius = CornerRadius(5f * s, 5f * s),
+        style = Stroke(width = (2.2f * s).coerceIn(1f, 5f))
+    )
+    if (s > 0.24f && bh > 16f) {
+        signPaint.textSize = (bh * 0.36f).coerceIn(9f, 56f)
+        val fm = signPaint.fontMetrics
+        val textCenterY = signTop + bh * 0.5f - (fm.ascent + fm.descent) * 0.5f
+        drawContext.canvas.nativeCanvas.drawText(prop.signText, (lx + rx) * 0.5f, textCenterY, signPaint)
+    }
+}
+
 private fun roadSlice(
     z: Float,
     horizonY: Float,
@@ -724,8 +920,29 @@ private fun projectRoadSpline(
     val (cx, y, halfW) = roadSlice(z, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
     val depth = (1f - z).coerceIn(0f, 1.05f)
     val persp = depth.pow(1.80f)
-    // Enlarged base & perspective scale so sheep, cars, trucks & potholes look big and crisp!
+    // Enlarged base & perspective scale for giant roadside landmarks
     return Triple(cx + lateralRatio * halfW, y, 0.24f + persp * 1.38f)
+}
+
+/**
+ * True perspective projection for on-road vehicles, sheep, rival truck & hazards.
+ * Keeps distant cars proportional to lane width near the horizon so they never overlap across lanes.
+ */
+private fun projectVehicleSpline(
+    z: Float,
+    lateralRatio: Float,
+    horizonY: Float,
+    bottomY: Float,
+    vanishX: Float,
+    playerOffsetPx: Float,
+    bottomRoadHalf: Float,
+    snapshot: DrivingSnapshot,
+    screenWidth: Float
+): Triple<Float, Float, Float> {
+    val (cx, y, halfW) = roadSlice(z, horizonY, bottomY, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, screenWidth)
+    val depth = (1f - z).coerceIn(0f, 1.05f)
+    val persp = depth.pow(1.80f)
+    return Triple(cx + lateralRatio * halfW, y, 0.055f + persp * 1.56f)
 }
 
 private fun nightStrength(dayTime: Float): Float = when {

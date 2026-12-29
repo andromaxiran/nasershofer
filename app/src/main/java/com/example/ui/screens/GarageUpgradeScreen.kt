@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,12 +51,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.MechanicExchange
 import com.example.data.local.PlayerProfileEntity
 import com.example.data.local.TruckStateEntity
 import com.example.game.model.CharacterId
 import com.example.game.model.GameCatalog
 import com.example.game.ui.TruckShowcaseCanvas
 import com.example.ui.components.DialogueBubbleCard
+import com.example.ui.components.MechanicRepairOverlay
 import com.example.ui.components.NaserPrimaryButton
 import com.example.ui.components.ScreenTopBar
 import com.example.ui.components.toPersianDigits
@@ -80,22 +83,39 @@ fun GarageUpgradeScreen(
     onChangeWheel: (String, Int) -> Unit,
     onRepairTruck: () -> Unit,
     onRefuelTruck: () -> Unit,
+    onPlayMechanicExchange: ((Boolean) -> Unit) -> MechanicExchange,
     onOpenCoinStore: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
     var tabIndex by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var mechanicExchange by remember { mutableStateOf<MechanicExchange?>(null) }
+    var naserSpeakingToMechanic by remember { mutableStateOf(false) }
+
+    BackHandler {
+        if (mechanicExchange != null) {
+            mechanicExchange = null
+        } else {
+            onBack()
+        }
+    }
+
     val activeTruckState = trucks.firstOrNull { it.truckId == profile.selectedTruckId }
     val activeSpec = GameCatalog.truckById(profile.selectedTruckId)
     val maxFuel = activeSpec.baseFuelTank + ((activeTruckState?.tankLevel ?: 1) - 1) * 20f
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(WarmCream)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
+    val triggerMechanicTalk: () -> Unit = {
+        naserSpeakingToMechanic = false
+        mechanicExchange = onPlayMechanicExchange { isNaser -> naserSpeakingToMechanic = isNaser }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(WarmCream)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
         ScreenTopBar(
             title = if (tabIndex == 0) "گاراژ کامیون‌ها" else "ارتقا و تیونینگ",
             coins = profile.coins,
@@ -184,7 +204,10 @@ fun GarageUpgradeScreen(
                     color = BenzAmberDark,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable(onClick = onRepairTruck)
+                        .clickable {
+                            onRepairTruck()
+                            triggerMechanicTalk()
+                        }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Icon(Icons.Filled.Build, contentDescription = "تعمیر", tint = Color.White, modifier = Modifier.size(16.dp))
@@ -287,7 +310,8 @@ fun GarageUpgradeScreen(
                     item {
                         DialogueBubbleCard(
                             speaker = CharacterId.MECHANIC,
-                            text = "اوستا کریم اینجاست! موتور و ترمز رو ارتقا بده تا تو گردنه‌های ایران هیچ‌کس به گرد پات نرسه."
+                            text = "اکبر مکانیک اینجاست! موتور و ترمز رو ارتقا بده تا تو گردنه‌های ایران هیچ‌کس به گرد پات نرسه.",
+                            modifier = Modifier.clickable { triggerMechanicTalk() }
                         )
                     }
                     val engineLv = activeTruckState?.engineLevel ?: 1
@@ -398,6 +422,17 @@ fun GarageUpgradeScreen(
                     }
                 }
             }
+        }
+        }
+
+        val currentMechanicEx = mechanicExchange
+        if (currentMechanicEx != null) {
+            MechanicRepairOverlay(
+                exchange = currentMechanicEx,
+                naserSpeaking = naserSpeakingToMechanic,
+                onReplay = { triggerMechanicTalk() },
+                onDismiss = { mechanicExchange = null }
+            )
         }
     }
 }

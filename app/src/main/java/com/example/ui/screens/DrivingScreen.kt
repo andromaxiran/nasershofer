@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.MechanicExchange
 import com.example.audio.NaserVoiceEvent
 import com.example.audio.RahmanExchange
 import com.example.data.local.ControlMode
@@ -94,6 +95,7 @@ import com.example.ui.ActiveTripConfig
 import com.example.ui.components.DialogueBubbleCard
 import com.example.ui.components.GyroscopeSteeringEffect
 import com.example.ui.components.GyroscopeTiltBadge
+import com.example.ui.components.MechanicNaserDialoguePanel
 import com.example.ui.components.NaserPrimaryButton
 import com.example.ui.components.RahmanNaserDialoguePanel
 import com.example.ui.components.RealisticTruckSteeringWheel
@@ -120,6 +122,7 @@ fun DrivingScreen(
     onCrashSound: () -> Unit,
     onVoiceEvent: (NaserVoiceEvent) -> Unit,
     onPlayRahmanExchange: ((Boolean) -> Unit) -> RahmanExchange,
+    onPlayMechanicExchange: ((Boolean) -> Unit) -> MechanicExchange,
     onFinishDelivery: (damagePercent: Int, remainingFuel: Float, timeRemainingRatio: Float, hornsUsed: Int, rivalWon: Boolean, policeFines: Int) -> Unit,
     onQuickRefuel: (currentFuel: Float, currentDamage: Float) -> Unit,
     onQuickRepair: (currentFuel: Float, currentDamage: Float) -> Unit,
@@ -148,6 +151,15 @@ fun DrivingScreen(
     var gyroAvailable by remember { mutableStateOf(true) }
     var arrivalExchange by remember { mutableStateOf<RahmanExchange?>(null) }
     var arrivalNaserSpeaking by remember { mutableStateOf(false) }
+    var roadsideMechanicExchange by remember { mutableStateOf<MechanicExchange?>(null) }
+    var roadsideMechanicNaserSpeaking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(roadsideMechanicExchange) {
+        if (roadsideMechanicExchange != null) {
+            kotlinx.coroutines.delay(9500L)
+            roadsideMechanicExchange = null
+        }
+    }
 
     GyroscopeSteeringEffect(
         enabled = settings.controlMode == ControlMode.GYROSCOPE && !isPaused && snapshot.phase == TripPhase.DRIVING,
@@ -726,6 +738,10 @@ fun DrivingScreen(
                                 val curDmg = snapshot.damage
                                 engine.quickRepair()
                                 onQuickRepair(curFuel, curDmg)
+                                roadsideMechanicNaserSpeaking = false
+                                roadsideMechanicExchange = onPlayMechanicExchange { isNaser ->
+                                    roadsideMechanicNaserSpeaking = isNaser
+                                }
                             }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -735,6 +751,27 @@ fun DrivingScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // 2B. Brief Akbar mechanic ↔ Naser portrait dialogue card after roadside repair
+        roadsideMechanicExchange?.let { ex ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 152.dp, start = 16.dp, end = 16.dp)
+                    .clickable { roadsideMechanicExchange = null }
+            ) {
+                MechanicNaserDialoguePanel(
+                    exchange = ex,
+                    naserSpeaking = roadsideMechanicNaserSpeaking,
+                    onReplay = {
+                        roadsideMechanicNaserSpeaking = false
+                        roadsideMechanicExchange = onPlayMechanicExchange { isNaser ->
+                            roadsideMechanicNaserSpeaking = isNaser
+                        }
+                    }
+                )
             }
         }
 

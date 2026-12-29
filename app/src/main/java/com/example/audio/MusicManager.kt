@@ -47,6 +47,32 @@ object RahmanDialogueCatalog {
     }
 }
 
+data class MechanicExchange(
+    val mechanicLine: DialogueClip,
+    val naserLine: DialogueClip
+)
+
+object MechanicDialogueCatalog {
+    val mechanicLines: List<DialogueClip> = listOf(
+        DialogueClip(R.raw.voice_mechanic_1, "ناصر، کامیونت صدا میده یا داره آواز می‌خونه؟"),
+        DialogueClip(R.raw.voice_mechanic_2, "این بنز رو تعمیر کنم، خودم بازنشسته می‌شم."),
+        DialogueClip(R.raw.voice_mechanic_3, "قطعه اصلی می‌خوای یا قطعه‌ای که فقط شبیه اصلیه؟")
+    )
+
+    val naserReplies: List<DialogueClip> = listOf(
+        DialogueClip(R.raw.voice_naser_mek_1, "تخفیف رفاقتی نداری؟ ما که از بچگی با هم آچار خوردیم."),
+        DialogueClip(R.raw.voice_naser_mek_2, "اکبر، یه جوری درستش کن که فقط بوقش خراب بمونه.")
+    )
+
+    fun pickRandom(lastMechanicIdx: Int = -1, lastNaserMekIdx: Int = -1): Triple<MechanicExchange, Int, Int> {
+        val mChoices = mechanicLines.indices.filter { it != lastMechanicIdx }.ifEmpty { mechanicLines.indices.toList() }
+        val nChoices = naserReplies.indices.filter { it != lastNaserMekIdx }.ifEmpty { naserReplies.indices.toList() }
+        val mIdx = mChoices[Random.nextInt(mChoices.size)]
+        val nIdx = nChoices[Random.nextInt(nChoices.size)]
+        return Triple(MechanicExchange(mechanicLines[mIdx], naserReplies[nIdx]), mIdx, nIdx)
+    }
+}
+
 class MusicManager(private val context: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var voicePlayer: MediaPlayer? = null
@@ -60,7 +86,10 @@ class MusicManager(private val context: Context) {
     private var lastVoiceEvent: NaserVoiceEvent? = null
     private var lastRahmanIdx: Int = -1
     private var lastNaserIdx: Int = -1
+    private var lastMechanicIdx: Int = -1
+    private var lastNaserMekIdx: Int = -1
     private var lastStartDriveIdx: Int = -1
+    private var lastPotholeIdx: Int = -1
     private var exchangeToken: Int = 0
     private var shouldPickRandomOnResume: Boolean = false
     private val musicPrefs = context.getSharedPreferences("naser_music_prefs", Context.MODE_PRIVATE)
@@ -70,6 +99,15 @@ class MusicManager(private val context: Context) {
         R.raw.voice_start_drive_2,
         R.raw.voice_start_drive_3,
         R.raw.voice_start_drive_4
+    )
+
+    private val potholeResIds = listOf(
+        R.raw.voice_pothole,
+        R.raw.voice_pothole_2,
+        R.raw.voice_pothole_3,
+        R.raw.voice_pothole_4,
+        R.raw.voice_pothole_5,
+        R.raw.voice_pothole_6
     )
 
     private val trackResources = listOf(
@@ -142,13 +180,20 @@ class MusicManager(private val context: Context) {
         exchangeToken += 1
         releaseVoice()
 
-        val rawResId = if (event == NaserVoiceEvent.START_DRIVE) {
-            val choices = startDriveResIds.indices.filter { it != lastStartDriveIdx }.ifEmpty { startDriveResIds.indices.toList() }
-            val picked = choices[Random.nextInt(choices.size)]
-            lastStartDriveIdx = picked
-            startDriveResIds[picked]
-        } else {
-            event.rawResId
+        val rawResId = when (event) {
+            NaserVoiceEvent.START_DRIVE -> {
+                val choices = startDriveResIds.indices.filter { it != lastStartDriveIdx }.ifEmpty { startDriveResIds.indices.toList() }
+                val picked = choices[Random.nextInt(choices.size)]
+                lastStartDriveIdx = picked
+                startDriveResIds[picked]
+            }
+            NaserVoiceEvent.POTHOLE -> {
+                val choices = potholeResIds.indices.filter { it != lastPotholeIdx }.ifEmpty { potholeResIds.indices.toList() }
+                val picked = choices[Random.nextInt(choices.size)]
+                lastPotholeIdx = picked
+                potholeResIds[picked]
+            }
+            else -> event.rawResId
         }
 
         runCatching {
@@ -191,6 +236,50 @@ class MusicManager(private val context: Context) {
 
         runCatching {
             val vp = MediaPlayer.create(context, exchange.rahmanLine.rawResId) ?: return exchange
+            mediaPlayer?.setVolume(volume * 0.24f, volume * 0.24f)
+            vp.setVolume(1.0f, 1.0f)
+            vp.setOnCompletionListener {
+                releaseVoice()
+                if (exchangeToken == myToken && isAppForeground && sfxEnabled) {
+                    onPhaseChange(true)
+                    playChainedNaserReply(exchange.naserLine.rawResId, myToken)
+                } else {
+                    restoreMusicVolume()
+                }
+            }
+            vp.setOnErrorListener { _, _, _ ->
+                restoreMusicVolume()
+                releaseVoice()
+                true
+            }
+            vp.start()
+            voicePlayer = vp
+        }.onFailure {
+            restoreMusicVolume()
+        }
+        return exchange
+    }
+
+    /**
+     * Picks a random Akbar (mechanic) line & a random Naser reply, plays Akbar first,
+     * and automatically chains Naser's audio reply right after Akbar finishes!
+     */
+    fun playMechanicExchange(onPhaseChange: (naserSpeaking: Boolean) -> Unit = {}): MechanicExchange {
+        val (exchange, mIdx, nIdx) = MechanicDialogueCatalog.pickRandom(lastMechanicIdx, lastNaserMekIdx)
+        lastMechanicIdx = mIdx
+        lastNaserMekIdx = nIdx
+        onPhaseChange(false)
+
+        if (!sfxEnabled || !isAppForeground) {
+            return exchange
+        }
+
+        val myToken = ++exchangeToken
+        lastVoiceAtMs = System.currentTimeMillis()
+        releaseVoice()
+
+        runCatching {
+            val vp = MediaPlayer.create(context, exchange.mechanicLine.rawResId) ?: return exchange
             mediaPlayer?.setVolume(volume * 0.24f, volume * 0.24f)
             vp.setVolume(1.0f, 1.0f)
             vp.setOnCompletionListener {

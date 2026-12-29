@@ -101,7 +101,7 @@ enum class RoadBiome(
 
 enum class CharacterId(val displayName: String, val roleTitle: String) {
     NASER("ناصر شوفر", "راننده افسانه‌ای"),
-    MECHANIC("اوستا کریم", "مکانیک گاراژ"),
+    MECHANIC("اکبر", "مکانیک گاراژ"),
     CARGO_BOSS("رحمان", "صاحب باربری"),
     CUSTOMER("خانم و آقای رضایی", "مشتری خوش‌قول"),
     TRUCK_DRIVER("رضا ترک‌سوار", "راننده پیشکسوت"),

@@ -350,7 +350,7 @@ class RoadPhysicsEngine(
     }
 
     fun quickRepair() {
-        state = state.copy(damage = 0f, statusAlertFa = "اوستا کریم ماشین رو مثل صفر تحویل داد!")
+        state = state.copy(damage = 0f, statusAlertFa = "اکبر ماشین رو مثل صفر تحویل داد!")
         alertTimer = 2.0f
     }
 
@@ -581,11 +581,39 @@ class RoadPhysicsEngine(
             nextMountainSpawnZ = 0.16f + Random.nextFloat() * 0.06f
         }
 
-        // Hazards & AI Traffic
+        // Hazards & AI Traffic (with same-lane anti-stacking cruise control so cars never overlap)
+        val rivalVisibleZCheck = run {
+            val gap = state.rivalDistanceKm - state.distanceTraveledKm
+            if (gap in 0.02f..1.4f) (gap / 1.4f).coerceIn(0.14f, 0.96f) else -1f
+        }
         for (h in hazardsPool) {
             if (!h.active) continue
+            val isMovingVehicle = h.type == HazardType.AI_PAYKAN ||
+                h.type == HazardType.AI_PRIDE ||
+                h.type == HazardType.AI_TRACTOR ||
+                h.type == HazardType.AI_TRUCK ||
+                h.type == HazardType.POLICE_PATROL
+            var effectiveAiSpeed = h.speed
+            if (isMovingVehicle) {
+                for (other in hazardsPool) {
+                    if (!other.active || other === h) continue
+                    val otherMoving = other.type == HazardType.AI_PAYKAN ||
+                        other.type == HazardType.AI_PRIDE ||
+                        other.type == HazardType.AI_TRACTOR ||
+                        other.type == HazardType.AI_TRUCK ||
+                        other.type == HazardType.POLICE_PATROL
+                    if (!otherMoving) continue
+                    val zGap = other.z - h.z
+                    if (zGap > 0f && zGap < 0.22f && abs(other.laneX - h.laneX) < 0.36f) {
+                        effectiveAiSpeed = minOf(effectiveAiSpeed, other.speed * if (zGap < 0.14f) 0.72f else 0.96f)
+                        if (zGap < 0.11f) {
+                            h.z = (other.z - 0.11f).coerceAtLeast(-0.07f)
+                        }
+                    }
+                }
+            }
             val relSpeed = if (h.type == HazardType.POTHOLE || h.type == HazardType.CRACK || h.type == HazardType.SHEEP_CROSSING) zDelta
-            else (speed - h.speed) * dt * 0.0086f
+            else (speed - effectiveAiSpeed) * dt * 0.0086f
             h.z -= relSpeed
             if (h.type == HazardType.POLICE_PATROL && h.z in 0.05f..0.95f) {
                 policeAhead = true
@@ -655,12 +683,12 @@ class RoadPhysicsEngine(
                     nearMissSeq += 1
                 }
             }
-            if (h.z < -0.08f || h.z > 1.2f) h.active = false
+            if (h.z < -0.08f || h.z > 1.06f) h.active = false
         }
         nextHazardSpawnZ -= zDelta
         if (nextHazardSpawnZ <= 0f && speed > 8f) {
-            spawnHazard(1.0f)
-            nextHazardSpawnZ = 0.24f + Random.nextFloat() * 0.20f
+            spawnHazard(0.98f, rivalVisibleZCheck)
+            nextHazardSpawnZ = 0.28f + Random.nextFloat() * 0.22f
         }
 
         // Trip & King of the Road Rival Progression
@@ -836,8 +864,9 @@ class RoadPhysicsEngine(
         }
     }
 
-    private fun spawnHazard(z: Float) {
+    private fun spawnHazard(z: Float, rivalVisibleZ: Float = -1f) {
         val slot = hazardsPool.firstOrNull { !it.active } ?: return
+        val lanes = listOf(-0.68f, 0f, 0.68f)
         val roll = Random.nextInt(100)
         val type = when {
             roll < 20 -> HazardType.POTHOLE
@@ -849,11 +878,29 @@ class RoadPhysicsEngine(
             roll < 90 -> HazardType.POLICE_PATROL
             else -> HazardType.AI_TRUCK
         }
-        val lanes = listOf(-0.62f, 0f, 0.62f)
+        val minZGap = if (type == HazardType.POTHOLE || type == HazardType.CRACK) 0.18f else 0.26f
+        val freeLanes = lanes.filter { candidateX ->
+            val clearOfHazards = hazardsPool.none { other ->
+                other.active && abs(other.z - z) < minZGap && abs(other.laneX - candidateX) < 0.44f
+            }
+            val clearOfRival = rivalVisibleZ < 0f ||
+                abs(rivalVisibleZ - z) >= 0.26f ||
+                abs(state.rivalLaneX - candidateX) >= 0.48f
+            clearOfHazards && clearOfRival
+        }
+        // For sheep crossing, avoid spawning on top of another active sheep flock or close vehicle
+        if (type == HazardType.SHEEP_CROSSING) {
+            val sheepZoneClear = hazardsPool.none { other ->
+                other.active && abs(other.z - z) < 0.24f
+            }
+            if (!sheepZoneClear) return
+        } else if (freeLanes.isEmpty()) {
+            return
+        }
         slot.active = true
         slot.z = z
         slot.type = type
-        slot.laneX = if (type == HazardType.SHEEP_CROSSING) (if (Random.nextBoolean()) -0.95f else 0.95f) else lanes.random()
+        slot.laneX = if (type == HazardType.SHEEP_CROSSING) (if (Random.nextBoolean()) -0.95f else 0.95f) else freeLanes.random()
         slot.moveDir = if (type == HazardType.SHEEP_CROSSING) (if (slot.laneX < 0f) 0.95f else -0.95f) else 0f
         slot.speed = when (type) {
             HazardType.AI_TRACTOR -> 28f

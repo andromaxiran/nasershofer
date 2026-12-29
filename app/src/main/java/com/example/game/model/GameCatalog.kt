@@ -336,7 +336,7 @@ object GameCatalog {
         StoryStage(
             stageNumber = 1,
             titleFa = "شروع در گاراژ کوچک",
-            subtitleFa = "گرم کردن بنز ۱۹۲۴ و آشنایی با اوستا کریم",
+            subtitleFa = "گرم کردن بنز ۱۹۲۴ و آشنایی با اکبر مکانیک",
             fromCityId = "tehran",
             toCityId = "qom",
             cargoId = "c_cement",
@@ -360,7 +360,7 @@ object GameCatalog {
         StoryStage(
             stageNumber = 3,
             titleFa = "تعمیر کامیون",
-            subtitleFa = "بازسازی موتور و ترمز در گاراژ اوستا کریم",
+            subtitleFa = "بازسازی موتور و ترمز در گاراژ اکبر مکانیک",
             fromCityId = "rasht",
             toCityId = "tehran",
             cargoId = "c_agri",

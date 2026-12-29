@@ -62,6 +62,17 @@ fun CharacterAvatar(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            CharacterId.MECHANIC -> {
+                val preview = if (LocalInspectionMode.current) painterResource(R.drawable.img_mechanic) else null
+                AsyncImage(
+                    model = R.drawable.img_mechanic,
+                    contentDescription = characterId.displayName,
+                    placeholder = preview,
+                    error = preview,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             else -> {
                 CartoonCharacterCanvas(characterId = characterId, modifier = Modifier.fillMaxSize())
             }

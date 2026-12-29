@@ -102,6 +102,7 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                         onCrashSound = { viewModel.musicManager.playCrash() },
                         onVoiceEvent = { event -> viewModel.musicManager.playVoice(event) },
                         onPlayRahmanExchange = { onPhase -> viewModel.musicManager.playRahmanExchange(onPhase) },
+                        onPlayMechanicExchange = { onPhase -> viewModel.musicManager.playMechanicExchange(onPhase) },
                         onFinishDelivery = viewModel::finishDelivery,
                         onQuickRefuel = viewModel::quickRoadsideRefuel,
                         onQuickRepair = viewModel::quickRoadsideRepair,
@@ -132,6 +133,7 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                     onChangeWheel = viewModel::changeWheel,
                     onRepairTruck = viewModel::repairSelectedTruck,
                     onRefuelTruck = viewModel::refuelSelectedTruck,
+                    onPlayMechanicExchange = { onPhase -> viewModel.musicManager.playMechanicExchange(onPhase) },
                     onOpenCoinStore = { viewModel.navigateTo(GameRoute.COIN_STORE) },
                     onBack = viewModel::navigateBack
                 )
@@ -147,6 +149,7 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                     onChangeWheel = viewModel::changeWheel,
                     onRepairTruck = viewModel::repairSelectedTruck,
                     onRefuelTruck = viewModel::refuelSelectedTruck,
+                    onPlayMechanicExchange = { onPhase -> viewModel.musicManager.playMechanicExchange(onPhase) },
                     onOpenCoinStore = { viewModel.navigateTo(GameRoute.COIN_STORE) },
                     onBack = viewModel::navigateBack
                 )

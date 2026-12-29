@@ -21,6 +21,16 @@ enum class GraphicsQuality(val level: Int, val labelFa: String, val maxObjects: 
     }
 }
 
+enum class ControlMode(val code: Int, val labelFa: String) {
+    WHEEL(0, "فرمان"),
+    BUTTONS(1, "دکمه"),
+    GYROSCOPE(2, "ژیروسکوپ");
+
+    companion object {
+        fun fromCode(code: Int): ControlMode = entries.firstOrNull { it.code == code } ?: WHEEL
+    }
+}
+
 data class GameSettings(
     val musicEnabled: Boolean = true,
     val musicVolume: Float = 0.65f,
@@ -30,7 +40,8 @@ data class GameSettings(
     val graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
     val steeringSensitivity: Float = 1.0f,
     val dayNightSpeed: Float = 1.0f,
-    val showCabinMirror: Boolean = true
+    val showCabinMirror: Boolean = true,
+    val controlMode: ControlMode = ControlMode.WHEEL
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -44,6 +55,7 @@ class SettingsDataStore(private val context: Context) {
         val STEERING_SENSITIVITY = floatPreferencesKey("steering_sensitivity")
         val DAY_NIGHT_SPEED = floatPreferencesKey("day_night_speed")
         val SHOW_CABIN_MIRROR = booleanPreferencesKey("show_cabin_mirror")
+        val CONTROL_MODE = intPreferencesKey("control_mode")
     }
 
     val settingsFlow: Flow<GameSettings> = context.settingsDataStore.data.map { prefs ->
@@ -56,7 +68,8 @@ class SettingsDataStore(private val context: Context) {
             graphicsQuality = GraphicsQuality.fromLevel(prefs[Keys.GRAPHICS_QUALITY] ?: 1),
             steeringSensitivity = prefs[Keys.STEERING_SENSITIVITY] ?: 1.0f,
             dayNightSpeed = prefs[Keys.DAY_NIGHT_SPEED] ?: 1.0f,
-            showCabinMirror = prefs[Keys.SHOW_CABIN_MIRROR] ?: true
+            showCabinMirror = prefs[Keys.SHOW_CABIN_MIRROR] ?: true,
+            controlMode = ControlMode.fromCode(prefs[Keys.CONTROL_MODE] ?: 0)
         )
     }
 
@@ -90,5 +103,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun updateDayNightSpeed(value: Float) {
         context.settingsDataStore.edit { it[Keys.DAY_NIGHT_SPEED] = value.coerceIn(0.25f, 3.0f) }
+    }
+
+    suspend fun updateControlMode(mode: ControlMode) {
+        context.settingsDataStore.edit { it[Keys.CONTROL_MODE] = mode.code }
     }
 }

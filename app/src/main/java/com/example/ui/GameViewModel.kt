@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.MusicManager
 import com.example.data.local.BillingTransactionEntity
+import com.example.data.local.ControlMode
 import com.example.data.local.DeliveryHistoryEntity
 import com.example.data.local.GameDatabase
 import com.example.data.local.GameSettings
@@ -381,11 +382,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // Settings updates
     fun setMusicEnabled(v: Boolean) = viewModelScope.launch { repository.updateMusicEnabled(v) }
     fun setMusicVolume(v: Float) = viewModelScope.launch { repository.updateMusicVolume(v) }
-    fun setSelectedTrack(v: Int) = viewModelScope.launch { repository.updateSelectedTrack(v) }
+    fun setSelectedTrack(v: Int) = viewModelScope.launch {
+        musicManager.selectTrackManually(v)
+        repository.updateSelectedTrack(v)
+    }
     fun setSfxEnabled(v: Boolean) = viewModelScope.launch { repository.updateSfxEnabled(v) }
     fun setHapticsEnabled(v: Boolean) = viewModelScope.launch { repository.updateHapticsEnabled(v) }
     fun setGraphicsQuality(q: GraphicsQuality) = viewModelScope.launch { repository.updateGraphicsQuality(q) }
     fun setSteeringSensitivity(v: Float) = viewModelScope.launch { repository.updateSteeringSensitivity(v) }
+    fun setControlMode(mode: ControlMode) = viewModelScope.launch { repository.updateControlMode(mode) }
     fun setDayNightSpeed(v: Float) = viewModelScope.launch { repository.updateDayNightSpeed(v) }
 
     override fun onCleared() {

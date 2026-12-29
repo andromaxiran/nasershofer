@@ -220,7 +220,7 @@ internal fun DrawScope.drawGiantRoadsideProp(
             // Roof cornice & classic rooftop water tank
             drawRect(Color(0xFF334155), Offset(x - bw * 0.52f, y - bh - 10f * s), Size(bw * 1.08f, 12f * s))
             drawRoundRect(Color(0xFF64748B), Offset(x - bw * 0.28f, y - bh - 34f * s), Size(28f * s, 26f * s), CornerRadius(4f * s, 4f * s))
-            // Multi-story grid of glowing windows
+            // Multi-story grid of glowing windows with recessed frames & AC units
             val floors = 5 + (prop.variant % 2)
             val cols = 3
             val winW = bw * 0.19f
@@ -231,18 +231,33 @@ internal fun DrawScope.drawGiantRoadsideProp(
                     val wc = when {
                         nightAlpha > 0.28f && lit -> Color(0xFFFDE047)
                         nightAlpha > 0.28f -> Color(0xFF0F172A)
-                        else -> Color(0xFF38BDF8).copy(alpha = 0.72f)
+                        else -> Color(0xFF38BDF8).copy(alpha = 0.78f)
                     }
                     val wx = x - bw * 0.42f + c * (winW + bw * 0.08f)
                     val wy = y - bh + 22f * s + r * (winH + 8f * s)
-                    drawRoundRect(wc, Offset(wx, wy), Size(winW, winH * 0.72f), CornerRadius(3f * s, 3f * s))
+                    // Deep recessed frame
+                    drawRoundRect(Color(0xFF334155), Offset(wx - 2.2f * s, wy - 2f * s), Size(winW + 4.4f * s, winH * 0.76f + 3f * s), CornerRadius(3.5f * s, 3.5f * s))
+                    drawRoundRect(wc, Offset(wx, wy), Size(winW, winH * 0.72f), CornerRadius(2.5f * s, 2.5f * s))
+                    // Diagonal window sky glare
+                    if (nightAlpha <= 0.28f) {
+                        drawLine(Color(0x88FFFFFF), Offset(wx + 3f * s, wy + winH * 0.56f), Offset(wx + winW * 0.55f, wy + 3f * s), 2f * s)
+                    }
                     // Balcony railing strip
                     drawLine(Color(0xFF475569), Offset(wx - 2f * s, wy + winH * 0.74f), Offset(wx + winW + 2f * s, wy + winH * 0.74f), 2.5f * s)
+                    // Occasional mini split AC box next to balcony
+                    if ((r + c + prop.variant) % 4 == 0 && c < cols - 1) {
+                        drawRect(Color(0xFFCBD5E1), Offset(wx + winW + 3f * s, wy + winH * 0.36f), Size(8f * s, 6f * s))
+                        drawCircle(Color(0xFF334155), 2f * s, Offset(wx + winW + 7f * s, wy + winH * 0.36f + 3f * s))
+                    }
                 }
             }
-            // Ground-floor Iranian storefront awning
+            // Ground-floor Iranian storefront awning + warm doorway light spill
+            if (nightAlpha > 0.25f) {
+                drawOval(Color(0x33FEF08A), Offset(x - bw * 0.48f, y - 16f * s), Size(bw * 0.90f, 34f * s))
+            }
             drawRect(Color(0xFF0E7C7B), Offset(x - bw * 0.50f, y - 42f * s), Size(bw * 0.90f, 12f * s))
             drawRect(Color(0xFF1E293B), Offset(x - bw * 0.36f, y - 30f * s), Size(bw * 0.62f, 30f * s))
+            drawRect(if (nightAlpha > 0.25f) Color(0xFFFDE68A) else Color(0xFF0284C7).copy(alpha = 0.6f), Offset(x - bw * 0.28f, y - 24f * s), Size(bw * 0.46f, 20f * s))
         }
 
         RoadsideType.MOSQUE_DOME -> {
@@ -330,38 +345,43 @@ internal fun DrawScope.drawGiantRoadsideProp(
         }
 
         RoadsideType.TALL_FOREST_TREE -> {
-            val th = (225f + (prop.variant % 3) * 32f) * s
-            val cw = 122f * s
-            // Sturdy bark trunk
-            drawRect(Color(0xFF4E342E), Offset(x - 10f * s, y - th * 0.34f), Size(20f * s, th * 0.34f))
-            // Layered towering pine / forest canopy
+            val th = (232f + (prop.variant % 3) * 32f) * s
+            val cw = 132f * s
+            // Grounded tuft of shrubs/grass at trunk base
+            drawOval(lerp(pal.foliageDark, Color(0xFF051A0E), nightAlpha * 0.5f), Offset(x - 32f * s, y - 10f * s), Size(64f * s, 18f * s))
+            // Sturdy bark trunk with vertical sunlit grain highlight
+            drawRect(Color(0xFF4E342E), Offset(x - 11f * s, y - th * 0.36f), Size(22f * s, th * 0.36f))
+            drawLine(Color(0xFF795548), Offset(x - 5f * s, y - th * 0.34f), Offset(x - 5f * s, y - 2f * s), 3.5f * s)
+            // Layered towering pine / lush multi-cluster forest canopy
             val dark = lerp(pal.foliageDark, Color(0xFF061E10), nightAlpha * 0.55f)
             val lit = lerp(pal.foliageLit, Color(0xFF1E293B), nightAlpha * 0.5f)
             if (biome == RoadBiome.NORTH_FOREST || biome == RoadBiome.SNOW_PASS) {
-                for (tier in 0..2) {
-                    val ty = y - th * (0.28f + tier * 0.24f)
-                    val tw = cw * (1f - tier * 0.22f)
-                    val peak = ty - th * 0.36f
+                for (tier in 0..3) {
+                    val ty = y - th * (0.24f + tier * 0.19f)
+                    val tw = cw * (1.06f - tier * 0.20f)
+                    val peak = ty - th * 0.32f
                     val tri = Path().apply {
                         moveTo(x, peak)
                         lineTo(x - tw * 0.5f, ty)
-                        lineTo(x + tw * 0.5f, ty)
+                        quadraticTo(x, ty + 10f * s, x + tw * 0.5f, ty)
                         close()
                     }
-                    drawPath(tri, if (tier == 2 && biome == RoadBiome.SNOW_PASS) Color(0xFFF8FAFC) else dark)
+                    drawPath(tri, if (tier == 3 && biome == RoadBiome.SNOW_PASS) Color(0xFFF8FAFC) else dark)
                     // Sunlit left rim
                     val rim = Path().apply {
                         moveTo(x, peak)
                         lineTo(x - tw * 0.5f, ty)
-                        lineTo(x, ty)
+                        lineTo(x - tw * 0.04f, ty + 5f * s)
                         close()
                     }
                     drawPath(rim, lit)
                 }
             } else {
                 drawCircle(dark, radius = cw * 0.48f, center = Offset(x, y - th * 0.56f))
-                drawCircle(lit, radius = cw * 0.38f, center = Offset(x - cw * 0.14f, y - th * 0.64f))
-                drawCircle(lit, radius = cw * 0.30f, center = Offset(x + cw * 0.18f, y - th * 0.54f))
+                drawCircle(dark, radius = cw * 0.34f, center = Offset(x + cw * 0.28f, y - th * 0.48f))
+                drawCircle(lit, radius = cw * 0.38f, center = Offset(x - cw * 0.16f, y - th * 0.64f))
+                drawCircle(lit, radius = cw * 0.28f, center = Offset(x + cw * 0.18f, y - th * 0.56f))
+                drawCircle(lerp(lit, Color.White, 0.18f), radius = cw * 0.16f, center = Offset(x - cw * 0.24f, y - th * 0.72f))
             }
         }
 
@@ -435,22 +455,42 @@ internal fun DrawScope.drawGiantRoadsideProp(
         }
 
         RoadsideType.GAS_STATION -> {
-            val bw = 172f * s
-            val bh = 122f * s
-            drawRect(Color(0xFFE2E8F0), Offset(x - bw * 0.36f, y - bh), Size(12f * s, bh))
-            drawRect(Color(0xFFE2E8F0), Offset(x + bw * 0.28f, y - bh), Size(12f * s, bh))
-            drawRoundRect(Color(0xFFDC2626), Offset(x - 20f * s, y - 44f * s), Size(40f * s, 44f * s), CornerRadius(6f * s, 6f * s))
-            drawRect(Color(0xFFFEF08A), Offset(x - 13f * s, y - 36f * s), Size(26f * s, 12f * s))
+            val bw = 186f * s
+            val bh = 128f * s
+            // Paved concrete apron & illuminated warm canopy ground spill
+            drawOval(
+                color = if (nightAlpha > 0.2f) Color(0x44FEF08A) else Color(0x3364748B),
+                topLeft = Offset(x - bw * 0.62f, y - 16f * s),
+                size = Size(bw * 1.24f, 32f * s)
+            )
+            // Twin structural columns
+            drawRect(Color(0xFFE2E8F0), Offset(x - bw * 0.38f, y - bh), Size(14f * s, bh))
+            drawRect(Color(0xFFE2E8F0), Offset(x + bw * 0.30f, y - bh), Size(14f * s, bh))
+            // Dual Iranian fuel dispensers with hoses
+            for (dx in listOf(-26f, 18f)) {
+                val px = x + dx * s
+                drawRoundRect(Color(0xFFDC2626), Offset(px - 16f * s, y - 48f * s), Size(32f * s, 48f * s), CornerRadius(5f * s, 5f * s))
+                drawRect(Color(0xFFFEF08A), Offset(px - 11f * s, y - 40f * s), Size(22f * s, 11f * s))
+                drawLine(Color(0xFF0F172A), Offset(px + 16f * s, y - 34f * s), Offset(px + 21f * s, y - 16f * s), 2.8f * s)
+            }
+            // Tall price pylon sign on left corner
+            val pyX = x - bw * 0.54f
+            drawRect(Color(0xFF334155), Offset(pyX - 3f * s, y - bh * 1.15f), Size(6f * s, bh * 1.15f))
+            drawRoundRect(Color(0xFF0F172A), Offset(pyX - 18f * s, y - bh * 1.15f), Size(36f * s, 46f * s), CornerRadius(5f * s, 5f * s))
+            drawRect(Color(0xFF22C55E), Offset(pyX - 12f * s, y - bh * 1.07f), Size(24f * s, 6f * s))
+            drawRect(Color(0xFFFACC15), Offset(pyX - 12f * s, y - bh * 0.96f), Size(24f * s, 6f * s))
+            // Sweeping glowing canopy fascia
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(Color(0xFF14B8A6), Color(0xFF0E7C7B))),
+                brush = Brush.verticalGradient(listOf(Color(0xFF14B8A6), Color(0xFF0E7C7B), Color(0xFF064E52))),
                 topLeft = Offset(x - bw * 0.56f, y - bh - 26f * s),
-                size = Size(bw * 1.12f, 34f * s),
+                size = Size(bw * 1.12f, 36f * s),
                 cornerRadius = CornerRadius(7f * s, 7f * s)
             )
-            drawRect(Color(0x55FEF9C3), Offset(x - bw * 0.50f, y - bh + 6f * s), Size(bw, 10f * s))
+            // White under-canopy fluorescent strip lights
+            drawRect(Color(0xBBFEF9C3), Offset(x - bw * 0.48f, y - bh + 6f * s), Size(bw * 0.96f, 8f * s))
             if (s > 0.28f) {
                 signPaint.textSize = (16f * s).coerceAtLeast(8f)
-                drawContext.canvas.nativeCanvas.drawText(prop.signText, x, y - bh - 4f * s, signPaint)
+                drawContext.canvas.nativeCanvas.drawText(prop.signText, x, y - bh - 3f * s, signPaint)
             }
         }
 

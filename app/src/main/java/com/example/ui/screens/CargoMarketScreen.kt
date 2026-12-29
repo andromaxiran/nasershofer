@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.RahmanExchange
 import com.example.data.local.DeliveryHistoryEntity
 import com.example.data.local.PlayerProfileEntity
 import com.example.game.model.CargoCategory
@@ -58,6 +59,7 @@ import com.example.game.model.GameCatalog
 import com.example.game.ui.CharacterAvatar
 import com.example.ui.components.DialogueBubbleCard
 import com.example.ui.components.NaserPrimaryButton
+import com.example.ui.components.RahmanCargoOfferOverlay
 import com.example.ui.components.ScreenTopBar
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.BenzAmberDark
@@ -75,24 +77,44 @@ fun CargoMarketScreen(
     deliveries: List<DeliveryHistoryEntity>,
     onAcceptAndDrive: (CargoContract) -> Unit,
     onRejectCargo: () -> Unit,
+    onPlayRahmanExchange: ((Boolean) -> Unit) -> RahmanExchange,
     onOpenCoinStore: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
     var selectedCategory by remember { mutableStateOf<CargoCategory?>(null) }
+    var pendingCargo by remember { mutableStateOf<CargoContract?>(null) }
+    var activeExchange by remember { mutableStateOf<RahmanExchange?>(null) }
+    var naserSpeaking by remember { mutableStateOf(false) }
+
+    BackHandler {
+        if (pendingCargo != null) {
+            pendingCargo = null
+            activeExchange = null
+        } else {
+            onBack()
+        }
+    }
+
     val selectedTruck = GameCatalog.truckById(profile.selectedTruckId)
     val filteredCargos = remember(selectedCategory) {
         if (selectedCategory == null) GameCatalog.cargos
         else GameCatalog.cargos.filter { it.category == selectedCategory }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(WarmCream)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
+    val triggerOffer: (CargoContract) -> Unit = { cargo ->
+        pendingCargo = cargo
+        naserSpeaking = false
+        activeExchange = onPlayRahmanExchange { isNaser -> naserSpeaking = isNaser }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(WarmCream)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
         ScreenTopBar(
             title = "بازار بار ایران",
             coins = profile.coins,
@@ -142,7 +164,7 @@ fun CargoMarketScreen(
                                 NaserPrimaryButton(
                                     text = "حرکت",
                                     containerColor = SuccessGreen,
-                                    onClick = { onAcceptAndDrive(active) }
+                                    onClick = { triggerOffer(active) }
                                 )
                             }
                         }
@@ -239,7 +261,7 @@ fun CargoMarketScreen(
                                 text = "قبول بار و حرکت",
                                 icon = Icons.Filled.LocalShipping,
                                 containerColor = if (heavyWarning) Color(0xFFD97706) else PersianTurquoise,
-                                onClick = { onAcceptAndDrive(cargo) },
+                                onClick = { triggerOffer(cargo) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("accept_${cargo.id}")
@@ -279,6 +301,30 @@ fun CargoMarketScreen(
                     }
                 }
             }
+        }
+        }
+
+        val offerCargo = pendingCargo
+        val offerExchange = activeExchange
+        if (offerCargo != null && offerExchange != null) {
+            RahmanCargoOfferOverlay(
+                cargo = offerCargo,
+                exchange = offerExchange,
+                naserSpeaking = naserSpeaking,
+                onReplay = {
+                    naserSpeaking = false
+                    activeExchange = onPlayRahmanExchange { isNaser -> naserSpeaking = isNaser }
+                },
+                onConfirmStart = {
+                    pendingCargo = null
+                    activeExchange = null
+                    onAcceptAndDrive(offerCargo)
+                },
+                onDismiss = {
+                    pendingCargo = null
+                    activeExchange = null
+                }
+            )
         }
     }
 }

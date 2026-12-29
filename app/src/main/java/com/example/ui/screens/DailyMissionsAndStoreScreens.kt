@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,9 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BillingTransactionEntity
+import com.example.data.local.ControlMode
 import com.example.data.local.GameSettings
 import com.example.data.local.GraphicsQuality
 import com.example.data.local.MissionProgressEntity
@@ -343,6 +348,7 @@ fun SettingsScreen(
     onSfxEnabled: (Boolean) -> Unit,
     onHapticsEnabled: (Boolean) -> Unit,
     onGraphicsQuality: (GraphicsQuality) -> Unit,
+    onControlMode: (ControlMode) -> Unit,
     onSteeringSensitivity: (Float) -> Unit,
     onDayNightSpeed: (Float) -> Unit,
     onResetProgress: () -> Unit,
@@ -425,6 +431,33 @@ fun SettingsScreen(
 
             item {
                 SettingsCard("کنترل رانندگی و چرخه شب و روز") {
+                    Text("نحوه کنترل فرمان", style = MaterialTheme.typography.labelMedium, color = LapisNavy, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        ControlMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.controlMode == mode,
+                                onClick = { onControlMode(mode) },
+                                label = {
+                                    Text(
+                                        text = mode.labelFa,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PersianTurquoise,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_control_${mode.name.lowercase()}")
+                            )
+                        }
+                    }
                     Text("حساسیت فرمان: ${(settings.steeringSensitivity * 100).toInt().toPersianDigits()}٪", style = MaterialTheme.typography.labelMedium, color = LapisNavy)
                     Slider(value = settings.steeringSensitivity, onValueChange = onSteeringSensitivity, valueRange = 0.6f..1.6f)
                     Text("سرعت تغییر شب و روز: ${settings.dayNightSpeed.toString().take(3).toPersianDigits()}x", style = MaterialTheme.typography.labelMedium, color = LapisNavy)

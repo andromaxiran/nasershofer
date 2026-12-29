@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.data.local.BillingTransactionEntity
+import com.example.data.local.ControlMode
 import com.example.data.local.DeliveryHistoryEntity
 import com.example.data.local.GameDao
 import com.example.data.local.GameSettings
@@ -406,6 +407,7 @@ class GameRepository(
     suspend fun updateHapticsEnabled(enabled: Boolean) = settingsStore.updateHapticsEnabled(enabled)
     suspend fun updateGraphicsQuality(quality: GraphicsQuality) = settingsStore.updateGraphicsQuality(quality)
     suspend fun updateSteeringSensitivity(value: Float) = settingsStore.updateSteeringSensitivity(value)
+    suspend fun updateControlMode(mode: ControlMode) = settingsStore.updateControlMode(mode)
     suspend fun updateDayNightSpeed(value: Float) = settingsStore.updateDayNightSpeed(value)
 
     private fun computeSha256(input: String): String {

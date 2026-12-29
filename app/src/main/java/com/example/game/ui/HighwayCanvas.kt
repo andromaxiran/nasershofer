@@ -30,6 +30,7 @@ import com.example.game.model.CargoCategory
 import com.example.game.model.GameCatalog
 import com.example.game.model.RoadBiome
 import com.example.game.model.WeatherType
+import com.example.ui.components.drawRealisticTruckWheel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -280,11 +281,11 @@ fun HighwayCanvas(
         // 3. WIDE Curved & Undulating Uphill/Downhill 3D Highway Strips (Back-to-Front!)
         val roadStrips = if (graphicsQuality == GraphicsQuality.LOW) 28 else 48
         val bottomRoadHalf = when (cameraMode) {
-            CameraMode.THIRD_PERSON -> w * 0.64f // Big, commanding highway!
-            CameraMode.CABIN -> w * 0.74f
-            CameraMode.FREE -> w * 0.52f
+            CameraMode.THIRD_PERSON -> w * 0.82f // Extra-wide multi-lane commanding highway!
+            CameraMode.CABIN -> w * 0.92f
+            CameraMode.FREE -> w * 0.68f
         }
-        val playerOffsetPx = -snapshot.roadX * bottomRoadHalf * 0.62f
+        val playerOffsetPx = -snapshot.roadX * bottomRoadHalf * 0.56f
 
         for (i in 0 until roadStrips) {
             val t0 = i.toFloat() / roadStrips
@@ -413,10 +414,10 @@ fun HighwayCanvas(
                 )
             }
 
-            // Bold golden dashed lane dividers
+            // Bold golden dashed lane dividers + glowing cat's-eye reflectors
             if (stripePhase && i > 2) {
-                val dashW0 = hw0 * 0.044f
-                val dashW1 = hw1 * 0.044f
+                val dashW0 = hw0 * 0.040f
+                val dashW1 = hw1 * 0.040f
                 for (laneOffset in listOf(-0.33f, 0.33f)) {
                     drawPath(
                         Path().apply {
@@ -428,6 +429,15 @@ fun HighwayCanvas(
                         },
                         lerp(Color(0xFFFACC15), Color(0xFF92400E), nightAlpha)
                     )
+                    // Reflective cat's-eye road stud shining brightly at night/dusk
+                    if (i % 4 == 0 && i > 6) {
+                        val studCol = lerp(Color(0xFFFDE047), Color(0xFFFFFFFF), nightAlpha * 0.5f)
+                        val studR = (2.6f * t1 + 0.8f)
+                        if (nightAlpha > 0.25f) {
+                            drawCircle(Color(0x55FEF08A), radius = studR * 2.5f, center = Offset(cx1 + hw1 * laneOffset, y1))
+                        }
+                        drawCircle(studCol, radius = studR, center = Offset(cx1 + hw1 * laneOffset, y1))
+                    }
                 }
             }
 
@@ -493,8 +503,9 @@ fun HighwayCanvas(
             )
         }
 
-        // 4. Pooled Giant Roadside Landmarks (back-to-front)
+        // 4. Pooled Giant Roadside Landmarks (back-to-front) + continuous power cables
         val sortedProps = engine.propsPool.filter { it.active }.sortedByDescending { it.z }
+        val prevPylonTop = mutableMapOf<Float, Offset>()
         for (prop in sortedProps) {
             if (prop.type == RoadsideType.OVERHEAD_GANTRY) {
                 val (lx, ly, s) = projectRoadSpline(prop.z, -1.25f, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
@@ -522,6 +533,20 @@ fun HighwayCanvas(
             } else {
                 val lateral = prop.side * (1.58f + prop.extraOffset + (prop.variant % 2) * 0.18f)
                 val (px, py, ps) = projectRoadSpline(prop.z, lateral, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+                if (prop.type == RoadsideType.POWER_PYLON) {
+                    val topCenter = Offset(px, py - 278f * ps * prop.scaleMul * 0.80f)
+                    prevPylonTop[prop.side]?.let { prev ->
+                        val cableCol = lerp(Color(0x881E293B), Color(0x4494A3B8), nightAlpha)
+                        for (dx in listOf(-46f, 46f)) {
+                            val wire = Path().apply {
+                                moveTo(prev.x + dx * 0.4f, prev.y)
+                                quadraticTo((prev.x + topCenter.x) * 0.5f, (prev.y + topCenter.y) * 0.5f + 32f * ps, topCenter.x + dx * ps, topCenter.y)
+                            }
+                            drawPath(wire, cableCol, style = Stroke(width = (1.6f * ps + 0.8f)))
+                        }
+                    }
+                    prevPylonTop[prop.side] = topCenter
+                }
                 drawGiantRoadsideProp(prop, biome, px, py, ps, nightAlpha, signPaint, snapshot.elapsedSec, snapshot.policeSirenFlash)
             }
         }
@@ -812,34 +837,51 @@ private fun DrawScope.drawRoadHazard(
             }
         }
         HazardType.AI_TRACTOR -> {
-            val tw = 112f * s
-            val th = 116f * s
-            drawOval(Color(0x77000000), Offset(x - tw * 0.58f, y - 12f * s), Size(tw * 1.16f, 26f * s))
+            val tw = 116f * s
+            val th = 118f * s
+            drawOval(Color(0x88000000), Offset(x - tw * 0.58f, y - 12f * s), Size(tw * 1.16f, 26f * s))
             // Tall exhaust pipe with smoke puff
             drawRect(Color(0xFF334155), Offset(x + tw * 0.24f, y - th * 1.38f), Size(8f * s, th * 0.56f))
             val ph = (scrollZ * 6f) % 1f
             drawCircle(Color(0x66CBD5E1), (8f + ph * 12f) * s, Offset(x + tw * 0.28f, y - th * 1.42f - ph * 22f * s))
-            // Tractor engine hood
+            // Giant deep-treaded rear tires with mudguards
+            for (side in listOf(-1f, 1f)) {
+                val wx = x + side * tw * 0.46f
+                drawCircle(Color(0xFF0F172A), 31f * s, Offset(wx, y - 31f * s))
+                drawCircle(Color(0xFF334155), 24f * s, Offset(wx, y - 31f * s), style = Stroke(width = 5.5f * s))
+                drawCircle(Color(0xFFFACC15), 12f * s, Offset(wx, y - 31f * s))
+                drawCircle(Color(0xFF78350F), 5f * s, Offset(wx, y - 31f * s))
+                // Curved green rear fender arc
+                drawArc(Color(0xFF15803D), 200f, 140f, false, Offset(wx - 34f * s, y - 66f * s), Size(68f * s, 68f * s), style = Stroke(width = 7f * s))
+            }
+            // Tractor engine hood & rear axle block
             drawRoundRect(
                 brush = Brush.verticalGradient(listOf(Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF14532D))),
-                topLeft = Offset(x - tw * 0.44f, y - th * 0.85f),
-                size = Size(tw * 0.88f, th * 0.65f),
+                topLeft = Offset(x - tw * 0.36f, y - th * 0.85f),
+                size = Size(tw * 0.72f, th * 0.62f),
                 cornerRadius = CornerRadius(12f * s, 12f * s)
             )
+            // Hydraulic 3-point hitch bar
+            drawLine(Color(0xFF1E293B), Offset(x - tw * 0.28f, y - 24f * s), Offset(x + tw * 0.28f, y - 24f * s), 7f * s)
+            drawLine(Color(0xFF475569), Offset(x - tw * 0.16f, y - 42f * s), Offset(x - tw * 0.22f, y - 20f * s), 4f * s)
+            drawLine(Color(0xFF475569), Offset(x + tw * 0.16f, y - 42f * s), Offset(x + tw * 0.22f, y - 20f * s), 4f * s)
+            // Orange SMV Slow Moving Vehicle reflective triangle
+            val smv = Path().apply {
+                moveTo(x, y - th * 0.74f)
+                lineTo(x - 16f * s, y - th * 0.48f)
+                lineTo(x + 16f * s, y - th * 0.48f)
+                close()
+            }
+            drawPath(smv, Color(0xFFEA580C))
+            drawPath(smv, Color(0xFFDC2626), style = Stroke(width = 3.5f * s))
             // Roll cage cab
             drawRect(Color(0xFF1F2937), Offset(x - tw * 0.30f, y - th * 1.20f), Size(tw * 0.60f, th * 0.36f), style = Stroke(width = 6f * s))
             drawRect(Color(0xFF16A34A), Offset(x - tw * 0.34f, y - th * 1.24f), Size(tw * 0.68f, 10f * s))
-            // Giant deep-treaded rear tires & bright yellow rims
-            for (side in listOf(-1f, 1f)) {
-                drawCircle(Color(0xFF0F172A), 30f * s, Offset(x + side * tw * 0.46f, y - 30f * s))
-                drawCircle(Color(0xFF334155), 24f * s, Offset(x + side * tw * 0.46f, y - 30f * s), style = Stroke(width = 5f * s))
-                drawCircle(Color(0xFFFACC15), 12f * s, Offset(x + side * tw * 0.46f, y - 30f * s))
-            }
         }
         HazardType.AI_TRUCK -> drawRearPlayerTruck(
             centerX = x,
             groundY = y,
-            scale = s * 0.94f,
+            scale = s * 0.96f,
             bodyColor = Color(0xFF0284C7),
             accentColor = Color(0xFF0369A1),
             cargoCategory = CargoCategory.CEMENT,
@@ -852,43 +894,71 @@ private fun DrawScope.drawRoadHazard(
         HazardType.AI_PAYKAN, HazardType.AI_PRIDE -> {
             val palette = listOf(Color(0xFFE5E7EB), Color(0xFFDC2626), Color(0xFF2563EB), Color(0xFFF59E0B))
             val c = palette[hazard.colorVariant % palette.size]
-            val cLit = lerp(c, Color.White, 0.34f)
-            val cDark = lerp(c, Color.Black, 0.38f)
-            val cw = 114f * s
-            val ch = 66f * s
-            drawOval(Color(0x88000000), Offset(x - cw * 0.56f, y - 10f * s), Size(cw * 1.12f, 22f * s))
-            drawRoundRect(Color(0xFF0B0F17), Offset(x - cw * 0.46f, y - 24f * s), Size(19f * s, 26f * s), CornerRadius(4f, 4f))
-            drawRoundRect(Color(0xFF0B0F17), Offset(x + cw * 0.46f - 19f * s, y - 24f * s), Size(19f * s, 26f * s), CornerRadius(4f, 4f))
-            // Glossy metallic body
-            drawRoundRect(
-                brush = Brush.verticalGradient(listOf(lerp(cLit, Color(0xFF1E293B), nightAlpha * 0.45f), lerp(cDark, Color(0xFF0F172A), nightAlpha * 0.45f))),
-                topLeft = Offset(x - cw * 0.5f, y - ch),
-                size = Size(cw, ch * 0.72f),
-                cornerRadius = CornerRadius(12f * s, 12f * s)
+            val cLit = lerp(c, Color.White, 0.36f)
+            val cDark = lerp(c, Color.Black, 0.40f)
+            val cw = 122f * s
+            val ch = 68f * s
+            // Soft wide ambient shadow
+            drawOval(
+                brush = Brush.radialGradient(listOf(Color(0xAA000000), Color.Transparent), Offset(x, y + 2f * s), cw * 0.68f),
+                topLeft = Offset(x - cw * 0.60f, y - 12f * s),
+                size = Size(cw * 1.20f, 26f * s)
             )
-            // Specular clearcoat strip
-            drawRoundRect(Color(0x44FFFFFF), Offset(x - cw * 0.44f, y - ch + 4f * s), Size(cw * 0.88f, 6f * s), CornerRadius(3f, 3f))
+            // Rear tires & exhaust tip
+            drawRoundRect(Color(0xFF090D14), Offset(x - cw * 0.47f, y - 24f * s), Size(20f * s, 26f * s), CornerRadius(5f, 5f))
+            drawRoundRect(Color(0xFF090D14), Offset(x + cw * 0.47f - 20f * s, y - 24f * s), Size(20f * s, 26f * s), CornerRadius(5f, 5f))
+            drawCircle(Color(0xFF475569), 4.5f * s, Offset(x + cw * 0.28f, y - 10f * s))
+            drawCircle(Color(0xFF020617), 3f * s, Offset(x + cw * 0.28f, y - 10f * s))
+            // Sculpted trapezoidal cabin greenhouse (sloped C-pillars!)
+            val greenhouse = Path().apply {
+                moveTo(x - cw * 0.44f, y - ch * 0.90f)
+                lineTo(x - cw * 0.33f, y - ch * 1.48f)
+                quadraticTo(x, y - ch * 1.56f, x + cw * 0.33f, y - ch * 1.48f)
+                lineTo(x + cw * 0.44f, y - ch * 0.90f)
+                close()
+            }
+            drawPath(greenhouse, brush = Brush.verticalGradient(listOf(cLit, c, cDark)))
+            // Roof whip antenna
+            drawLine(Color(0xFF1E293B), Offset(x, y - ch * 1.52f), Offset(x + 4f * s, y - ch * 1.82f), 2f * s)
+            // Recessed rear glass with defrost strips & sky sheen
+            val rearGlass = Path().apply {
+                moveTo(x - cw * 0.34f, y - ch * 0.96f)
+                lineTo(x - cw * 0.26f, y - ch * 1.38f)
+                lineTo(x + cw * 0.26f, y - ch * 1.38f)
+                lineTo(x + cw * 0.34f, y - ch * 0.96f)
+                close()
+            }
+            drawPath(rearGlass, brush = Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF0C4A6E), Color(0xFF0F172A))))
+            drawLine(Color(0x55FFFFFF), Offset(x - cw * 0.22f, y - ch * 1.32f), Offset(x - cw * 0.08f, y - ch * 1.00f), 4f * s)
             // Side mirrors
-            drawRoundRect(cDark, Offset(x - cw * 0.46f, y - ch * 1.15f), Size(12f * s, 9f * s), CornerRadius(3f, 3f))
-            drawRoundRect(cDark, Offset(x + cw * 0.46f - 12f * s, y - ch * 1.15f), Size(12f * s, 9f * s), CornerRadius(3f, 3f))
-            // Cabin greenhouse
+            drawRoundRect(cDark, Offset(x - cw * 0.50f, y - ch * 1.12f), Size(14f * s, 9f * s), CornerRadius(3f, 3f))
+            drawRoundRect(cDark, Offset(x + cw * 0.50f - 14f * s, y - ch * 1.12f), Size(14f * s, 9f * s), CornerRadius(3f, 3f))
+            // Lower glossy metallic trunk & sculpted bumper
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(cLit, c)),
-                topLeft = Offset(x - cw * 0.37f, y - ch * 1.50f),
-                size = Size(cw * 0.74f, ch * 0.60f),
+                brush = Brush.verticalGradient(listOf(lerp(cLit, Color(0xFF1E293B), nightAlpha * 0.45f), lerp(c, Color(0xFF111827), nightAlpha * 0.45f), lerp(cDark, Color(0xFF020617), nightAlpha * 0.45f))),
+                topLeft = Offset(x - cw * 0.5f, y - ch * 0.96f),
+                size = Size(cw, ch * 0.70f),
                 cornerRadius = CornerRadius(12f * s, 12f * s)
             )
-            drawRoundRect(
-                brush = Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF0F172A))),
-                topLeft = Offset(x - cw * 0.29f, y - ch * 1.38f),
-                size = Size(cw * 0.58f, ch * 0.38f),
-                cornerRadius = CornerRadius(6f * s, 6f * s)
-            )
-            // Glowing LED tail lights & Iranian license plate
-            drawRoundRect(Color(0xFFFF3B30), Offset(x - cw * 0.46f, y - ch * 0.80f), Size(22f * s, 11f * s), CornerRadius(3f, 3f))
-            drawRoundRect(Color(0xFFFF3B30), Offset(x + cw * 0.46f - 22f * s, y - ch * 0.80f), Size(22f * s, 11f * s), CornerRadius(3f, 3f))
-            drawRect(Color.White, Offset(x - 20f * s, y - ch * 0.74f), Size(40f * s, 10f * s))
-            drawRect(Color(0xFF1D4ED8), Offset(x - 20f * s, y - ch * 0.74f), Size(6f * s, 10f * s))
+            // Glossy clearcoat trunk highlight strip + chrome badge bar
+            drawRoundRect(Color(0x55FFFFFF), Offset(x - cw * 0.44f, y - ch * 0.92f), Size(cw * 0.88f, 6f * s), CornerRadius(3f, 3f))
+            drawLine(Color(0xFFE2E8F0), Offset(x - cw * 0.20f, y - ch * 0.72f), Offset(x + cw * 0.20f, y - ch * 0.72f), 2.5f * s)
+            // Molded dark lower bumper diffuser
+            drawRoundRect(Color(0xFF1E293B), Offset(x - cw * 0.49f, y - ch * 0.36f), Size(cw * 0.98f, ch * 0.22f), CornerRadius(6f * s, 6f * s))
+            // Multi-chamber glowing LED tail lights + road reflection glow at night
+            for (side in listOf(-1f, 1f)) {
+                val lx = if (side < 0) x - cw * 0.46f else x + cw * 0.46f - 28f * s
+                if (nightAlpha > 0.25f) {
+                    drawCircle(Color(0x44FF3B30), radius = 26f * s, center = Offset(lx + 14f * s, y - ch * 0.72f))
+                }
+                drawRoundRect(Color(0xFF090D14), Offset(lx - 1.5f * s, y - ch * 0.80f), Size(31f * s, 13f * s), CornerRadius(3f, 3f))
+                drawRoundRect(Color(0xFFFF3B30), Offset(lx, y - ch * 0.78f), Size(18f * s, 9f * s), CornerRadius(2.5f, 2.5f))
+                drawRoundRect(Color(0xFFF59E0B), Offset(lx + 19f * s, y - ch * 0.78f), Size(5f * s, 9f * s), CornerRadius(2f, 2f))
+                drawRoundRect(Color(0xFFF1F5F9), Offset(lx + 24f * s, y - ch * 0.78f), Size(4f * s, 9f * s), CornerRadius(1.5f, 1.5f))
+            }
+            // Iranian white license plate
+            drawRect(Color.White, Offset(x - 20f * s, y - ch * 0.64f), Size(40f * s, 11f * s))
+            drawRect(Color(0xFF1D4ED8), Offset(x - 20f * s, y - ch * 0.64f), Size(6f * s, 11f * s))
         }
     }
 }
@@ -969,19 +1039,7 @@ private fun DrawScope.drawLuxuryCabinInterior(
 
     val wc = Offset(w * 0.50f, dashY + h * 0.135f)
     val wr = w * 0.19f
-    rotate(degrees = steerAngle * 95f, pivot = wc) {
-        drawCircle(Color(0xFF111827), radius = wr, center = wc, style = Stroke(width = 28f))
-        drawCircle(
-            brush = Brush.sweepGradient(listOf(Color(0xFF92400E), Color(0xFFD97706), Color(0xFF78350F), Color(0xFF92400E))),
-            radius = wr,
-            center = wc,
-            style = Stroke(width = 14f)
-        )
-        drawLine(Color(0xFFCBD5E1), Offset(wc.x - wr, wc.y), Offset(wc.x + wr, wc.y), 16f)
-        drawLine(Color(0xFFCBD5E1), wc, Offset(wc.x, wc.y + wr), 16f)
-        drawCircle(brush = Brush.radialGradient(listOf(Color(0xFF334155), Color(0xFF0F172A))), radius = 28f, center = wc)
-        drawCircle(Color(0xFFF59E0B), radius = 14f, center = wc, style = Stroke(width = 3.5f))
-    }
+    drawRealisticTruckWheel(center = wc, radius = wr, steerAngle = steerAngle, ambientBacking = false)
 }
 
 private fun DrawScope.drawCabinGauge(center: Offset, radius: Float, valueRatio: Float, ringColor: Color, needleColor: Color) {

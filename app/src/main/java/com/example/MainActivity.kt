@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        viewModel.musicManager.pause()
+        viewModel.musicManager.pause(fromBackground = true)
     }
 }
 
@@ -101,10 +101,12 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                         onHornSound = { viewModel.musicManager.playHorn() },
                         onCrashSound = { viewModel.musicManager.playCrash() },
                         onVoiceEvent = { event -> viewModel.musicManager.playVoice(event) },
+                        onPlayRahmanExchange = { onPhase -> viewModel.musicManager.playRahmanExchange(onPhase) },
                         onFinishDelivery = viewModel::finishDelivery,
                         onQuickRefuel = viewModel::quickRoadsideRefuel,
                         onQuickRepair = viewModel::quickRoadsideRepair,
                         onSaveVitals = viewModel::saveTruckVitals,
+                        onControlModeChange = viewModel::setControlMode,
                         onExitToMenu = viewModel::clearSummaryAndReturnMenu
                     )
                 }
@@ -112,6 +114,7 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                 GameRoute.CARGO_MARKET -> CargoMarketScreen(
                     profile = profile,
                     deliveries = deliveries,
+                    onPlayRahmanExchange = { onPhase -> viewModel.musicManager.playRahmanExchange(onPhase) },
                     onAcceptAndDrive = viewModel::acceptCargoAndDrive,
                     onRejectCargo = viewModel::rejectCargo,
                     onOpenCoinStore = { viewModel.navigateTo(GameRoute.COIN_STORE) },
@@ -195,6 +198,7 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                     onHapticsEnabled = viewModel::setHapticsEnabled,
                     onGraphicsQuality = viewModel::setGraphicsQuality,
                     onSteeringSensitivity = viewModel::setSteeringSensitivity,
+                    onControlMode = viewModel::setControlMode,
                     onDayNightSpeed = viewModel::setDayNightSpeed,
                     onResetProgress = viewModel::resetProgress,
                     onOpenCoinStore = { viewModel.navigateTo(GameRoute.COIN_STORE) },

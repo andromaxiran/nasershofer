@@ -685,10 +685,36 @@ fun DrawScope.drawRearPlayerTruck(
         )
 
         if (cargoCategory != CargoCategory.FUEL) {
-            // Double cargo door seam + steel locking bars
-            drawLine(Color(0x660F172A), Offset(centerX, boxTop + 10f * scale), Offset(centerX, boxBottom - 10f * scale), 3f * scale)
-            drawLine(Color(0xFFCBD5E1), Offset(centerX - 10f * scale, boxTop + 14f * scale), Offset(centerX - 10f * scale, boxBottom - 12f * scale), 4f * scale)
-            drawLine(Color(0xFFCBD5E1), Offset(centerX + 10f * scale, boxTop + 14f * scale), Offset(centerX + 10f * scale, boxBottom - 12f * scale), 4f * scale)
+            // Subtle corrugated steel vertical container ribs across rear doors
+            val ribCount = 8
+            for (r in 1 until ribCount) {
+                val rx = boxLeft + (boxRight - boxLeft) * (r.toFloat() / ribCount)
+                drawLine(Color(0x28000000), Offset(rx, boxTop + 12f * scale), Offset(rx, boxBottom - 10f * scale), 3f * scale)
+                drawLine(Color(0x22FFFFFF), Offset(rx + 2.5f * scale, boxTop + 12f * scale), Offset(rx + 2.5f * scale, boxBottom - 10f * scale), 1.4f * scale)
+            }
+            // Double cargo door seam + heavy steel locking cam bars + hinges
+            drawLine(Color(0x880F172A), Offset(centerX, boxTop + 8f * scale), Offset(centerX, boxBottom - 8f * scale), 3.4f * scale)
+            for (barOff in listOf(-12f, 12f)) {
+                drawLine(
+                    brush = Brush.horizontalGradient(listOf(Color(0xFF475569), Color(0xFFF8FAFC), Color(0xFF334155))),
+                    start = Offset(centerX + barOff * scale, boxTop + 10f * scale),
+                    end = Offset(centerX + barOff * scale, boxBottom - 10f * scale),
+                    strokeWidth = 5f * scale
+                )
+                // Latch handle
+                drawRoundRect(
+                    Color(0xFF1E293B),
+                    Offset(centerX + barOff * scale - 6f * scale, boxBottom - 36f * scale),
+                    Size(12f * scale, 10f * scale),
+                    CornerRadius(2f, 2f)
+                )
+            }
+            // Heavy side door hinges
+            for (hy in listOf(0.24f, 0.54f, 0.80f)) {
+                val hingeY = boxTop + (boxBottom - boxTop) * hy
+                drawRoundRect(Color(0xFF334155), Offset(boxLeft + 3f * scale, hingeY), Size(14f * scale, 6f * scale), CornerRadius(2f, 2f))
+                drawRoundRect(Color(0xFF334155), Offset(boxRight - 17f * scale, hingeY), Size(14f * scale, 6f * scale), CornerRadius(2f, 2f))
+            }
 
             // Decorative Persian turquoise & gold border panel
             drawRoundRect(
@@ -698,14 +724,49 @@ fun DrawScope.drawRearPlayerTruck(
                 cornerRadius = CornerRadius(10f * scale, 10f * scale),
                 style = Stroke(width = 4.5f * scale)
             )
+            // Gold pinstripe inside panel
+            drawRoundRect(
+                color = Color(0xCCFACC15),
+                topLeft = Offset(centerX - tw * 0.36f, boxTop + 21f * scale),
+                size = Size(tw * 0.72f, th * 0.38f),
+                cornerRadius = CornerRadius(7f * scale, 7f * scale),
+                style = Stroke(width = 1.6f * scale)
+            )
             // Cargo emblem bar
             drawRoundRect(
-                color = cargoCategory?.badgeColor ?: Color(0xFFFACC15),
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        lerp(cargoCategory?.badgeColor ?: Color(0xFFFACC15), Color.Black, 0.18f),
+                        cargoCategory?.badgeColor ?: Color(0xFFFACC15),
+                        lerp(cargoCategory?.badgeColor ?: Color(0xFFFACC15), Color.White, 0.2f),
+                        cargoCategory?.badgeColor ?: Color(0xFFFACC15)
+                    )
+                ),
                 topLeft = Offset(centerX - tw * 0.27f, boxTop + 34f * scale),
                 size = Size(tw * 0.54f, 18f * scale),
                 cornerRadius = CornerRadius(9f * scale, 9f * scale)
             )
+            // Reflective white/red ECE-104 safety tape along lower rear door edge
+            for (sIdx in 0..7) {
+                val tx = boxLeft + 10f * scale + sIdx * ((tw * 0.94f - 20f * scale) / 8f)
+                val sw = ((tw * 0.94f - 20f * scale) / 8f) - 2f * scale
+                drawRect(
+                    color = if (sIdx % 2 == 0) Color(0xFFEF4444) else Color(0xFFF8FAFC),
+                    topLeft = Offset(tx, boxBottom - 9f * scale),
+                    size = Size(sw, 5f * scale)
+                )
+            }
+            // Rubber dock bumpers
+            drawRoundRect(Color(0xFF0B0F17), Offset(boxLeft + 8f * scale, boxBottom - 6f * scale), Size(14f * scale, 12f * scale), CornerRadius(3f, 3f))
+            drawRoundRect(Color(0xFF0B0F17), Offset(boxRight - 22f * scale, boxBottom - 6f * scale), Size(14f * scale, 12f * scale), CornerRadius(3f, 3f))
         } else {
+            // Fuel tanker rear catwalk ladder & pressure gauge detail
+            for (r in 0..4) {
+                val ry = boxTop + 14f * scale + r * 18f * scale
+                drawLine(Color(0xFF334155), Offset(boxRight - 26f * scale, ry), Offset(boxRight - 10f * scale, ry), 2.5f * scale)
+            }
+            drawLine(Color(0xFF475569), Offset(boxRight - 26f * scale, boxTop + 10f * scale), Offset(boxRight - 26f * scale, boxBottom - 10f * scale), 3f * scale)
+            drawLine(Color(0xFF475569), Offset(boxRight - 10f * scale, boxTop + 10f * scale), Offset(boxRight - 10f * scale, boxBottom - 10f * scale), 3f * scale)
             // Reflective red-white hazard diamond on fuel tanker
             val diamond = Path().apply {
                 val cy = boxTop + (boxBottom - boxTop) * 0.45f
@@ -719,49 +780,65 @@ fun DrawScope.drawRearPlayerTruck(
             drawPath(diamond, Color.White, style = Stroke(width = 3f * scale))
         }
 
-        // Top red LED clearance lights
+        // Top red LED clearance lights + subtle halo glow
         for (lx in listOf(-0.40f, -0.14f, 0.14f, 0.40f)) {
-            drawCircle(Color(0xFFFF3B30), radius = 4f * scale, center = Offset(centerX + tw * lx, boxTop + 6f * scale))
+            val cPos = Offset(centerX + tw * lx, boxTop + 5f * scale)
+            drawCircle(Color(0x44FF3B30), radius = 9f * scale, center = cPos)
+            drawCircle(Color(0xFFFF3B30), radius = 3.8f * scale, center = cPos)
         }
+        // Overhead warm amber roof beacon flasher bar
+        val amberGlow = 0.55f + 0.45f * sin(wheelSpin * 2.5f)
+        drawRoundRect(Color(0xFFF59E0B).copy(alpha = 0.35f * amberGlow), Offset(centerX - 22f * scale, boxTop - 22f * scale), Size(44f * scale, 10f * scale), CornerRadius(5f, 5f))
+        drawRoundRect(Color(0xFFFACC15), Offset(centerX - 16f * scale, boxTop - 20f * scale), Size(32f * scale, 6f * scale), CornerRadius(3f, 3f))
 
-        // Chrome rear bumper with red/white reflective hazard chevrons
+        // Chrome rear bumper with diagonal red/white chevron end caps
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFF8FAFC), Color(0xFF64748B), Color(0xFF1E293B))),
+            brush = Brush.verticalGradient(listOf(Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF1E293B))),
             topLeft = Offset(centerX - tw * 0.49f, y - 42f * scale),
             size = Size(tw * 0.98f, 20f * scale),
             cornerRadius = CornerRadius(5f * scale, 5f * scale)
         )
-        // Iranian yellow freight license plate
+        // Subtle coiled air brake lines below bumper edge
+        drawArc(Color(0xFF0F172A), 10f, 160f, false, Offset(centerX - 42f * scale, y - 26f * scale), Size(22f * scale, 16f * scale), style = Stroke(2.5f * scale))
+        drawArc(Color(0xFFB91C1C), 10f, 160f, false, Offset(centerX + 20f * scale, y - 26f * scale), Size(22f * scale, 16f * scale), style = Stroke(2.5f * scale))
+
+        // Iranian yellow freight license plate + white plate lamp illumination
+        drawOval(Color(0x33FEF9C3), Offset(centerX - 30f * scale, y - 44f * scale), Size(60f * scale, 12f * scale))
         drawRoundRect(Color(0xFFFACC15), Offset(centerX - 27f * scale, y - 38f * scale), Size(54f * scale, 12f * scale), CornerRadius(3f, 3f))
         drawRect(Color(0xFF1D4ED8), Offset(centerX - 27f * scale, y - 38f * scale), Size(9f * scale, 12f * scale))
+        drawLine(Color(0xFF0F172A), Offset(centerX - 14f * scale, y - 32f * scale), Offset(centerX + 22f * scale, y - 32f * scale), 2f * scale)
 
-        // Glowing dual tail/brake light clusters with volumetric bloom
+        // Glowing dual multi-chamber LED tail/brake light clusters with volumetric asphalt bloom
         val tailCore = if (brakeActive) Color(0xFFFF453A) else Color(0xFFB91C1C)
         if (brakeActive) {
             drawOval(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x66FF2D20), Color(0x22FF2D20), Color.Transparent),
+                    colors = listOf(Color(0x77FF2D20), Color(0x28FF2D20), Color.Transparent),
                     center = Offset(centerX, y + 6f * scale),
-                    radius = tw * 0.58f
+                    radius = tw * 0.60f
                 ),
-                topLeft = Offset(centerX - tw * 0.58f, y - 16f * scale),
-                size = Size(tw * 1.16f, 46f * scale)
+                topLeft = Offset(centerX - tw * 0.60f, y - 16f * scale),
+                size = Size(tw * 1.20f, 48f * scale)
             )
         }
         for (side in listOf(-1f, 1f)) {
-            val lx = if (side < 0) centerX - tw * 0.46f else centerX + tw * 0.46f - 28f * scale
-            val lc = Offset(lx + 14f * scale, y - 32f * scale)
+            val lx = if (side < 0) centerX - tw * 0.46f else centerX + tw * 0.46f - 32f * scale
+            val lc = Offset(lx + 16f * scale, y - 32f * scale)
+            // Dark housing bezel
+            drawRoundRect(Color(0xFF090D14), Offset(lx - 2f * scale, y - 39f * scale), Size(36f * scale, 14f * scale), CornerRadius(3.5f, 3.5f))
             if (brakeActive) {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xCCFF2D20), Color.Transparent), lc, 42f * scale),
-                    radius = 42f * scale,
+                    brush = Brush.radialGradient(listOf(Color(0xDDFF2D20), Color.Transparent), lc, 44f * scale),
+                    radius = 44f * scale,
                     center = lc
                 )
             }
-            drawRoundRect(tailCore, Offset(lx, y - 37f * scale), Size(28f * scale, 10f * scale), CornerRadius(3f, 3f))
-            // Amber turn signal tip
-            val tipX = if (side < 0) lx else lx + 20f * scale
-            drawRoundRect(Color(0xFFF59E0B), Offset(tipX, y - 37f * scale), Size(8f * scale, 10f * scale), CornerRadius(2f, 2f))
+            // Brake LED bar
+            drawRoundRect(tailCore, Offset(lx, y - 37f * scale), Size(20f * scale, 10f * scale), CornerRadius(2.5f, 2.5f))
+            // Crisp white reverse lens sliver
+            drawRoundRect(Color(0xFFE2E8F0), Offset(lx + 21f * scale, y - 37f * scale), Size(5f * scale, 10f * scale), CornerRadius(1.5f, 1.5f))
+            // Amber turn signal lens
+            drawRoundRect(Color(0xFFF59E0B), Offset(lx + 27f * scale, y - 37f * scale), Size(5f * scale, 10f * scale), CornerRadius(1.5f, 1.5f))
         }
     }
 }

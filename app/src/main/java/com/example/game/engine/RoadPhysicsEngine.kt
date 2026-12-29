@@ -61,7 +61,8 @@ data class RoadHazard(
     var moveDir: Float = 0f,
     var type: HazardType = HazardType.POTHOLE,
     var hitCooldown: Float = 0f,
-    var colorVariant: Int = 0
+    var colorVariant: Int = 0,
+    var nearMissed: Boolean = false
 )
 
 data class BirdAgent(var x: Float, var y: Float, var speed: Float, var flapPhase: Float)
@@ -119,7 +120,9 @@ data class DrivingSnapshot(
     val targetTimeSec: Float = 120f,
     val cameraOrbitX: Float = 0f,
     val voiceEvent: NaserVoiceEvent? = null,
-    val voiceEventSeq: Int = 0
+    val voiceEventSeq: Int = 0,
+    val nearMissCount: Int = 0,
+    val nearMissSeq: Int = 0
 )
 
 /**
@@ -201,6 +204,8 @@ class RoadPhysicsEngine(
     private var nightVoiceSaid = false
     private var scoldVoiceCd = 0f
     private var potholeVoiceCd = 0f
+    private var nearMissCount = 0
+    private var nearMissSeq = 0
 
     var throttlePressed: Boolean = false
     var brakePressed: Boolean = false
@@ -279,6 +284,8 @@ class RoadPhysicsEngine(
         nightVoiceSaid = false
         scoldVoiceCd = 2f
         potholeVoiceCd = 1f
+        nearMissCount = 0
+        nearMissSeq = 0
 
         for (i in propsPool.indices) propsPool[i].active = false
         for (i in hazardsPool.indices) hazardsPool[i].active = false
@@ -476,22 +483,22 @@ class RoadPhysicsEngine(
         val hill = RoadSpline.hillElevationOffset(worldScroll, 0.85f, activeBiome.hillIntensity)
 
         val steerTarget = steerInput.coerceIn(-1f, 1f)
-        val smoothSteer = state.steerAngle + (steerTarget - state.steerAngle) * (dt * 7.8f).coerceAtMost(1f)
-        val speedFactor = (abs(speed) / 45f).coerceIn(0f, 1.35f)
+        val smoothSteer = state.steerAngle + (steerTarget - state.steerAngle) * (dt * 9.5f).coerceAtMost(1f)
+        val speedFactor = (abs(speed) / 42f).coerceIn(0f, 1.38f)
         val directionSign = if (speed >= -0.1f) 1f else -1f
-        // Strong left/right centrifugal pull on curves so you genuinely steer into bends!
+        // Smooth centrifugal curve pull tuned for the wider multi-lane highway
         val snowSlip = if (activeBiome == RoadBiome.SNOW_PASS) 1.15f else 1.0f
-        var roadX = state.roadX + (smoothSteer * handling * steeringSensitivity * 1.52f * directionSign - curve * 0.56f * snowSlip) * speedFactor * dt
+        var roadX = state.roadX + (smoothSteer * handling * steeringSensitivity * 1.44f * directionSign - curve * 0.48f * snowSlip) * speedFactor * dt
         var damage = state.damage
         var bump = state.bumpOffset * (1f - dt * 9f).coerceAtLeast(0f)
         var hitFlash = (state.hitFlash - dt * 2.8f).coerceAtLeast(0f)
         var policeFines = state.policeFines
 
-        if (abs(roadX) > 1.05f && abs(speed) > 15f) {
+        if (abs(roadX) > 1.10f && abs(speed) > 15f) {
             roadX = roadX.coerceIn(-1.26f, 1.26f)
-            speed *= (1f - dt * 0.55f)
+            speed *= (1f - dt * 0.50f)
             bump = sin(worldScroll * 38f).toFloat() * 6f
-            damage = (damage + dt * 1.8f * armorFactor).coerceAtMost(100f)
+            damage = (damage + dt * 1.6f * armorFactor).coerceAtMost(100f)
         } else roadX = roadX.coerceIn(-1.26f, 1.26f)
 
         val uphillFuelExtra = if (slope > 0f) 1f + slope * 0.25f else 0.88f
@@ -636,6 +643,18 @@ class RoadPhysicsEngine(
                     }
                 }
             }
+            // Near-miss overtake thrill reward when slicing cleanly past moving vehicles or sheep
+            if (!h.nearMissed && h.hitCooldown <= 0f && h.z in 0.04f..0.11f &&
+                h.type != HazardType.POTHOLE && h.type != HazardType.CRACK && speed > 36f
+            ) {
+                val dx = abs(h.laneX - roadX)
+                val hw = hitWidth(h.type)
+                if (dx in hw..(hw + 0.30f)) {
+                    h.nearMissed = true
+                    nearMissCount += 1
+                    nearMissSeq += 1
+                }
+            }
             if (h.z < -0.08f || h.z > 1.2f) h.active = false
         }
         nextHazardSpawnZ -= zDelta
@@ -722,7 +741,9 @@ class RoadPhysicsEngine(
             policeBlipZ = closestPoliceZ,
             scrollZ = worldScroll,
             elapsedSec = state.elapsedSec + dt,
-            statusAlertFa = if (nextPhase == TripPhase.UNLOADING) "رسیدیم $targetCityLabel! در حال تخلیه بار..." else state.statusAlertFa
+            statusAlertFa = if (nextPhase == TripPhase.UNLOADING) "رسیدیم $targetCityLabel! در حال تخلیه بار..." else state.statusAlertFa,
+            nearMissCount = nearMissCount,
+            nearMissSeq = nearMissSeq
         )
     }
 
@@ -844,5 +865,6 @@ class RoadPhysicsEngine(
         }
         slot.hitCooldown = 0f
         slot.colorVariant = Random.nextInt(4)
+        slot.nearMissed = false
     }
 }

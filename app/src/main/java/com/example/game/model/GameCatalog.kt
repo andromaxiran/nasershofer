@@ -151,7 +151,7 @@ object GameCatalog {
             payoutCoins = 390,
             xpReward = 55,
             customerId = CharacterId.CARGO_BOSS,
-            briefFa = "اولین بار جدی حاج رضا! سیمان‌های ساختمانی را سالم برسان به انبار قم."
+            briefFa = "اولین بار جدی رحمان! سیمان‌های ساختمانی را سالم برسان به انبار قم."
         ),
         CargoContract(
             id = "c_brick",

@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -34,9 +37,10 @@ import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,12 +69,16 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.NaserVoiceEvent
+import com.example.audio.RahmanExchange
+import com.example.data.local.ControlMode
 import com.example.data.local.GameSettings
 import com.example.data.local.PlayerProfileEntity
 import com.example.data.local.TruckStateEntity
@@ -83,9 +91,13 @@ import com.example.game.model.DriveGear
 import com.example.game.model.GameCatalog
 import com.example.game.ui.HighwayCanvas
 import com.example.ui.ActiveTripConfig
-import com.example.ui.components.CoinBadge
 import com.example.ui.components.DialogueBubbleCard
+import com.example.ui.components.GyroscopeSteeringEffect
+import com.example.ui.components.GyroscopeTiltBadge
 import com.example.ui.components.NaserPrimaryButton
+import com.example.ui.components.RahmanNaserDialoguePanel
+import com.example.ui.components.RealisticTruckSteeringWheel
+import com.example.ui.components.SteeringButtonsControl
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.BenzAmber
 import com.example.ui.theme.BenzAmberDark
@@ -107,10 +119,12 @@ fun DrivingScreen(
     onHornSound: () -> Unit,
     onCrashSound: () -> Unit,
     onVoiceEvent: (NaserVoiceEvent) -> Unit,
+    onPlayRahmanExchange: ((Boolean) -> Unit) -> RahmanExchange,
     onFinishDelivery: (damagePercent: Int, remainingFuel: Float, timeRemainingRatio: Float, hornsUsed: Int, rivalWon: Boolean, policeFines: Int) -> Unit,
     onQuickRefuel: (currentFuel: Float, currentDamage: Float) -> Unit,
     onQuickRepair: (currentFuel: Float, currentDamage: Float) -> Unit,
     onSaveVitals: (fuel: Float, damage: Float) -> Unit,
+    onControlModeChange: (ControlMode) -> Unit,
     onExitToMenu: () -> Unit
 ) {
     val truckSpec = remember(profile.selectedTruckId) { GameCatalog.truckById(profile.selectedTruckId) }
@@ -129,10 +143,25 @@ fun DrivingScreen(
     var steerDrag by remember { mutableFloatStateOf(0f) }
     var prevHitFlash by remember { mutableFloatStateOf(0f) }
     var prevVoiceSeq by remember { mutableIntStateOf(0) }
+    var prevNearMissSeq by remember { mutableIntStateOf(0) }
+    var nearMissBannerTimer by remember { mutableFloatStateOf(0f) }
+    var gyroAvailable by remember { mutableStateOf(true) }
+    var arrivalExchange by remember { mutableStateOf<RahmanExchange?>(null) }
+    var arrivalNaserSpeaking by remember { mutableStateOf(false) }
+
+    GyroscopeSteeringEffect(
+        enabled = settings.controlMode == ControlMode.GYROSCOPE && !isPaused && snapshot.phase == TripPhase.DRIVING,
+        onSteerChange = { steerDrag = it },
+        onAvailabilityChanged = { gyroAvailable = it }
+    )
 
     LaunchedEffect(trip.cargo.id, profile.selectedTruckId) {
         finishedReported = false
         prevVoiceSeq = 0
+        prevNearMissSeq = 0
+        nearMissBannerTimer = 0f
+        arrivalExchange = null
+        arrivalNaserSpeaking = false
         engine.resetTrip(
             truck = truckSpec,
             engineLevel = truckState?.engineLevel ?: 1,
@@ -149,6 +178,15 @@ fun DrivingScreen(
             biome = toCity.biome
         )
         snapshot = engine.state
+    }
+
+    LaunchedEffect(summary) {
+        if (summary != null) {
+            arrivalNaserSpeaking = false
+            arrivalExchange = onPlayRahmanExchange { isNaser ->
+                arrivalNaserSpeaking = isNaser
+            }
+        }
     }
 
     // Main 60fps simulation loop
@@ -181,6 +219,15 @@ fun DrivingScreen(
                     if (s.voiceEventSeq != prevVoiceSeq) {
                         prevVoiceSeq = s.voiceEventSeq
                         s.voiceEvent?.let { onVoiceEvent(it) }
+                    }
+                    if (s.nearMissSeq != prevNearMissSeq) {
+                        prevNearMissSeq = s.nearMissSeq
+                        nearMissBannerTimer = 1.25f
+                        if (settings.hapticsEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    } else if (nearMissBannerTimer > 0f) {
+                        nearMissBannerTimer = (nearMissBannerTimer - dt).coerceAtLeast(0f)
                     }
                     snapshot = s
 
@@ -216,27 +263,30 @@ fun DrivingScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Top HUD Bar (Speed, Fuel, Damage, Coins, Active Cargo & Minimap)
+        // 2. Unified Compact Top Cockpit Instrument Cluster (Speedo + Radar + All Utility Switches, NO subtitles!)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xCC09131F),
+                border = BorderStroke(1.2.dp, Color(0x55FFFFFF)),
+                shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Pause & Camera mode buttons
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = CircleShape,
-                        color = HudGlassDark,
-                        border = BorderStroke(1.dp, Color(0x55FFFFFF)),
-                        modifier = Modifier.size(48.dp)
+                Column {
+                    // TIER 1: Pause | Speedometer Arc | Fuel/Damage/Route/Coins | Radar+Limit | Camera
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
                         IconButton(
                             onClick = { isPaused = !isPaused },
@@ -245,362 +295,403 @@ fun DrivingScreen(
                             Icon(
                                 imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                                 contentDescription = "توقف",
-                                tint = Color.White
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                    }
 
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = HudGlassDark,
-                        border = BorderStroke(1.dp, BenzAmber.copy(alpha = 0.7f)),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clickable {
+                        // Compact Analog Arc Speedometer Gauge + Live Gear
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(54.dp)) {
+                            val speedRatio = (kotlin.math.abs(snapshot.speedKmh) / 130f).coerceIn(0f, 1f)
+                            Canvas(modifier = Modifier.fillMaxSize().padding(2.dp)) {
+                                val strokeW = 6f
+                                drawArc(
+                                    color = Color(0x38FFFFFF),
+                                    startAngle = 135f,
+                                    sweepAngle = 270f,
+                                    useCenter = false,
+                                    style = Stroke(width = strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                )
+                                val arcColor = when {
+                                    speedRatio > 0.78f -> DangerRed
+                                    speedRatio > 0.48f -> SaffronGold
+                                    else -> PersianTurquoise
+                                }
+                                drawArc(
+                                    color = arcColor,
+                                    startAngle = 135f,
+                                    sweepAngle = 270f * speedRatio,
+                                    useCenter = false,
+                                    style = Stroke(width = strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = kotlin.math.abs(snapshot.speedKmh).roundToInt().toPersianDigits(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = SaffronGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    lineHeight = 14.sp
+                                )
+                                Text(
+                                    text = if (snapshot.gear == DriveGear.REVERSE) "R" else "D${snapshot.gearNumber}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (snapshot.gear == DriveGear.REVERSE) DangerRed else Color(0xFFCBD5E1),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 8.sp,
+                                    lineHeight = 9.sp
+                                )
+                            }
+                        }
+
+                        // Center compact telemetry stack: Route progress + Fuel & Damage bars + Coins
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "${snapshot.distanceTraveledKm.roundToInt().toPersianDigits()}/${snapshot.totalDistanceKm.roundToInt().toPersianDigits()} کم",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                                Text(
+                                    text = "${profile.coins.toPersianDigits()} سکه",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SaffronGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { snapshot.progress },
+                                color = PersianTurquoise,
+                                trackColor = Color(0x33FFFFFF),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(50))
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val fuelRatio = (snapshot.fuel / snapshot.maxFuel).coerceIn(0f, 1f)
+                                val dmgRatio = (snapshot.damage / 100f).coerceIn(0f, 1f)
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Filled.LocalGasStation, contentDescription = "سوخت", tint = Color(0xFFFDE68A), modifier = Modifier.size(11.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    LinearProgressIndicator(
+                                        progress = { fuelRatio },
+                                        color = if (fuelRatio < 0.25f) DangerRed else BenzAmber,
+                                        trackColor = Color(0x33FFFFFF),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Filled.Build, contentDescription = "آسیب", tint = Color(0xFFFECACA), modifier = Modifier.size(11.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    LinearProgressIndicator(
+                                        progress = { dmgRatio },
+                                        color = if (dmgRatio > 0.6f) DangerRed else if (dmgRatio > 0.3f) BenzAmber else SuccessGreen,
+                                        trackColor = Color(0x33FFFFFF),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                }
+                            }
+                        }
+
+                        // Compact GPS Radar Minimap with tucked Speed Limit Badge
+                        Box(modifier = Modifier.size(50.dp)) {
+                            GpsRadarMinimap(
+                                rivalDeltaMeters = snapshot.rivalDeltaMeters,
+                                policeBlipZ = snapshot.policeBlipZ,
+                                policeSirenFlash = snapshot.policeSirenFlash,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .align(Alignment.Center)
+                            )
+                            val isSpeeding = kotlin.math.abs(snapshot.speedKmh) > snapshot.speedLimitKmh + 4
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White,
+                                border = BorderStroke(2.dp, if (snapshot.policeAlertActive || isSpeeding) DangerRed else Color(0xFFDC2626)),
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .align(Alignment.BottomEnd)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = snapshot.speedLimitKmh.toPersianDigits(),
+                                        color = if (isSpeeding) DangerRed else Color(0xFF0F172A),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 8.sp,
+                                        lineHeight = 8.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        IconButton(
+                            onClick = {
                                 val modes = CameraMode.entries
                                 cameraMode = modes[(cameraMode.ordinal + 1) % modes.size]
-                            }
-                            .testTag("btn_switch_camera")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            },
+                            modifier = Modifier.testTag("btn_switch_camera")
                         ) {
-                            Icon(Icons.Filled.CameraAlt, contentDescription = "تغییر دوربین", tint = SaffronGold, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = cameraMode.labelFa,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                CoinBadge(coins = profile.coins)
-            }
-
-            // Vitals Strip: Speed, Fuel, Damage
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = HudGlassDark,
-                border = BorderStroke(1.dp, Color(0x44FFFFFF)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    // Live Analog Arc Speedometer Gauge
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(66.dp)) {
-                        val speedRatio = (kotlin.math.abs(snapshot.speedKmh) / 130f).coerceIn(0f, 1f)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val strokeW = 7f
-                            drawArc(
-                                color = Color(0x44FFFFFF),
-                                startAngle = 135f,
-                                sweepAngle = 270f,
-                                useCenter = false,
-                                style = Stroke(width = strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                            )
-                            val arcColor = when {
-                                speedRatio > 0.78f -> DangerRed
-                                speedRatio > 0.48f -> SaffronGold
-                                else -> PersianTurquoise
-                            }
-                            drawArc(
-                                color = arcColor,
-                                startAngle = 135f,
-                                sweepAngle = 270f * speedRatio,
-                                useCenter = false,
-                                style = Stroke(width = strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = kotlin.math.abs(snapshot.speedKmh).roundToInt().toPersianDigits(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = SaffronGold,
-                                fontWeight = FontWeight.ExtraBold,
-                                lineHeight = 18.sp
-                            )
-                            Text(
-                                text = if (snapshot.gear == DriveGear.REVERSE) "R" else "D${snapshot.gearNumber}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (snapshot.gear == DriveGear.REVERSE) DangerRed else Color(0xFFCBD5E1),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
+                            Icon(
+                                imageVector = Icons.Filled.CameraAlt,
+                                contentDescription = cameraMode.labelFa,
+                                tint = SaffronGold,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
 
-                    // Fuel gauge
-                    Column(modifier = Modifier.weight(1f)) {
-                        val fuelRatio = (snapshot.fuel / snapshot.maxFuel).coerceIn(0f, 1f)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("سوخت", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFDE68A))
-                            Text("${(fuelRatio * 100).roundToInt().toPersianDigits()}٪", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        LinearProgressIndicator(
-                            progress = { fuelRatio },
-                            color = if (fuelRatio < 0.25f) DangerRed else BenzAmber,
-                            trackColor = Color(0x44FFFFFF),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                    }
-
-                    // Damage gauge
-                    Column(modifier = Modifier.weight(1f)) {
-                        val dmgRatio = (snapshot.damage / 100f).coerceIn(0f, 1f)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("آسیب", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFECACA))
-                            Text("${snapshot.damage.roundToInt().toPersianDigits()}٪", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        LinearProgressIndicator(
-                            progress = { dmgRatio },
-                            color = if (dmgRatio > 0.6f) DangerRed else if (dmgRatio > 0.3f) BenzAmber else SuccessGreen,
-                            trackColor = Color(0x44FFFFFF),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                    }
-
-                    // King of the Road Circular GPS Radar Minimap
-                    GpsRadarMinimap(
-                        rivalDeltaMeters = snapshot.rivalDeltaMeters,
-                        policeBlipZ = snapshot.policeBlipZ,
-                        policeSirenFlash = snapshot.policeSirenFlash,
-                        modifier = Modifier.size(62.dp)
-                    )
-                }
-            }
-
-            // Route Minimap Bar + Active Cargo Info
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = HudGlassDark.copy(alpha = 0.85f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "${fromCity.nameFa} ← ${toCity.nameFa} (${trip.cargo.category.labelFa})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${snapshot.distanceTraveledKm.roundToInt().toPersianDigits()} / ${snapshot.totalDistanceKm.roundToInt().toPersianDigits()} کم",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SaffronGold,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { snapshot.progress },
-                        color = PersianTurquoise,
-                        trackColor = Color(0x44FFFFFF),
+                    // Hairline divider separating gauges from integrated switch bar
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(50))
+                            .height(1.dp)
+                            .background(Color(0x28FFFFFF))
                     )
+
+                    // TIER 2: Integrated Automotive Dashboard Switches (Signals, Hazard, Lights, Horn, Handbrake, Gear D/R)
+                    val leftActive = (snapshot.turnSignal == -1 || snapshot.turnSignal == 2) && snapshot.blinkOn
+                    val hazardActive = snapshot.turnSignal == 2 && snapshot.blinkOn
+                    val rightActive = (snapshot.turnSignal == 1 || snapshot.turnSignal == 2) && snapshot.blinkOn
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp)
+                    ) {
+                        DashboardToggleIcon(
+                            active = rightActive,
+                            activeColor = SaffronGold,
+                            contentDescription = "راهنما راست",
+                            onClick = { engine.toggleTurnSignal(1) },
+                            testTag = "btn_signal_right",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = if (rightActive) Color(0xFF0F172A) else Color(0xFFCBD5E1),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        DashboardToggleIcon(
+                            active = hazardActive,
+                            activeColor = DangerRed,
+                            contentDescription = "فلاشر",
+                            onClick = { engine.toggleTurnSignal(2) },
+                            testTag = "btn_hazard_lights",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = if (hazardActive) Color.White else Color(0xFFFCA5A5),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DashboardToggleIcon(
+                            active = leftActive,
+                            activeColor = SaffronGold,
+                            contentDescription = "راهنما چپ",
+                            onClick = { engine.toggleTurnSignal(-1) },
+                            testTag = "btn_signal_left",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = null,
+                                tint = if (leftActive) Color(0xFF0F172A) else Color(0xFFCBD5E1),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        DashboardToggleIcon(
+                            active = snapshot.headlightsOn,
+                            activeColor = SaffronGold,
+                            contentDescription = "چراغ",
+                            onClick = { engine.toggleHeadlights() },
+                            testTag = "btn_headlights",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Filled.Lightbulb,
+                                contentDescription = null,
+                                tint = if (snapshot.headlightsOn) Color(0xFF0F172A) else Color(0xFFE2E8F0),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DashboardToggleIcon(
+                            active = false,
+                            activeColor = BenzAmber,
+                            contentDescription = "بوق",
+                            onClick = {
+                                if (engine.triggerHorn()) {
+                                    onHornSound()
+                                }
+                            },
+                            testTag = "btn_horn",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Filled.VolumeUp,
+                                contentDescription = null,
+                                tint = SaffronGold,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        DashboardToggleIcon(
+                            active = snapshot.handbrakeOn,
+                            activeColor = DangerRed,
+                            contentDescription = "ترمز دستی",
+                            onClick = { engine.toggleHandbrake() },
+                            testTag = "btn_handbrake",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "P",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (snapshot.handbrakeOn) Color.White else Color(0xFFFCA5A5),
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        DashboardToggleIcon(
+                            active = snapshot.gear == DriveGear.REVERSE,
+                            activeColor = BenzAmberDark,
+                            contentDescription = "تعویض دنده جلو و عقب",
+                            onClick = {
+                                val next = if (snapshot.gear == DriveGear.FORWARD) DriveGear.REVERSE else DriveGear.FORWARD
+                                engine.setGear(next)
+                            },
+                            testTag = "btn_gear_toggle",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (snapshot.gear == DriveGear.REVERSE) "R" else "D",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (snapshot.gear == DriveGear.REVERSE) Color.White else PersianTurquoise,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                 }
             }
 
-            // King of the Road: Rival Race Delta & Speed Limit Sign Row
+            // Ultra-minimal contextual pills (NO dialogue subtitles!)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val rivalAhead = snapshot.rivalDeltaMeters > 0
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (rivalAhead) Color(0xDD450A0A) else Color(0xDD064E3B),
-                    border = BorderStroke(
-                        1.dp,
-                        if (rivalAhead) DangerRed else SuccessGreen
-                    )
+                    color = if (rivalAhead) Color(0xAA450A0A) else Color(0xAA064E3B),
+                    border = BorderStroke(1.dp, if (rivalAhead) DangerRed.copy(alpha = 0.8f) else SuccessGreen.copy(alpha = 0.8f))
                 ) {
                     Text(
-                        text = if (rivalAhead) {
-                            "رقیب +${snapshot.rivalDeltaMeters.toPersianDigits()} م"
-                        } else {
-                            "پیشتاز (${(-snapshot.rivalDeltaMeters).toPersianDigits()} م)"
-                        },
+                        text = if (rivalAhead) "+${snapshot.rivalDeltaMeters.toPersianDigits()}م" else "پیشتاز",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
 
-                // Live Slope Grade & Upcoming Curve Warning Pills
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (kotlin.math.abs(snapshot.slopeGradePercent) >= 2) {
-                        val isUphill = snapshot.slopeGradePercent > 0
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (isUphill) Color(0xDD9A3412) else Color(0xDD0369A1),
-                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.8f))
-                        ) {
-                            Text(
-                                text = if (isUphill) {
-                                    "سربالایی ▲ ${snapshot.slopeGradePercent.toPersianDigits()}٪"
-                                } else {
-                                    "سرپایینی ▼ ${kotlin.math.abs(snapshot.slopeGradePercent).toPersianDigits()}٪"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    if (snapshot.upcomingCurveDir != 0) {
-                        val curveRight = snapshot.upcomingCurveDir > 0
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xEEFACC15),
-                            border = BorderStroke(1.5.dp, DangerRed)
-                        ) {
-                            Text(
-                                text = if (curveRight) "پیچ راست ►" else "◄ پیچ چپ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF0F172A),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    // Round Iranian Speed Limit Sign
-                    val isSpeeding = kotlin.math.abs(snapshot.speedKmh) > snapshot.speedLimitKmh + 4
-                    val signBorder = when {
-                        snapshot.policeAlertActive -> if (snapshot.policeSirenFlash) Color(0xFF3B82F6) else DangerRed
-                        isSpeeding -> DangerRed
-                        else -> Color(0xFFDC2626)
-                    }
+                if (kotlin.math.abs(snapshot.slopeGradePercent) >= 3) {
+                    val isUphill = snapshot.slopeGradePercent > 0
                     Surface(
-                        shape = CircleShape,
-                        color = Color.White,
-                        border = BorderStroke(3.dp, signBorder),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.size(36.dp)
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xAA0F172A),
+                        border = BorderStroke(1.dp, if (isUphill) BenzAmber else Color(0xFF38BDF8))
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = snapshot.speedLimitKmh.toPersianDigits(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSpeeding) DangerRed else Color(0xFF0F172A),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Police Radar Alert Chip
-            if (snapshot.policeAlertActive) {
-                val sirenColor = if (snapshot.policeSirenFlash) Color(0xFF1D4ED8) else Color(0xFFB91C1C)
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = sirenColor.copy(alpha = 0.94f),
-                    border = BorderStroke(1.5.dp, Color.White),
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Warning,
-                            contentDescription = "هشدار پلیس راه",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "پلیس راه! حد مجاز ${snapshot.speedLimitKmh.toPersianDigits()} کم/س",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = if (isUphill) "▲ ${snapshot.slopeGradePercent.toPersianDigits()}٪" else "▼ ${kotlin.math.abs(snapshot.slopeGradePercent).toPersianDigits()}٪",
+                            style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
-            }
 
-            // CB Radio Dispatch Banner
-            snapshot.cbMessageFa?.let { cbMsg ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xE61C1917),
-                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.85f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                if (snapshot.upcomingCurveDir != 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xDDFACC15)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Radio,
-                            contentDescription = "بی‌سیم شوفرها",
-                            tint = SaffronGold,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = if (snapshot.upcomingCurveDir > 0) "◄ پیچ" else "پیچ ►",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF0F172A),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = snapshot.cbSpeakerFa,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SaffronGold,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                            Text(
-                                text = cbMsg,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Medium
-                            )
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (snapshot.policeAlertActive) {
+                    val sirenColor = if (snapshot.policeSirenFlash) Color(0xFF2563EB) else Color(0xFFDC2626)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = sirenColor
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Warning, contentDescription = "پلیس راه", tint = Color.White, modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("پلیس ${snapshot.speedLimitKmh.toPersianDigits()}", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
                         }
                     }
                 }
-            }
 
-            // Live Event Alert Pill
-            snapshot.statusAlertFa?.let { alert ->
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = BenzAmberDark.copy(alpha = 0.94f),
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text(
-                        text = alert,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
+                if (nearMissBannerTimer > 0f) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = SuccessGreen,
+                        border = BorderStroke(1.dp, Color.White)
+                    ) {
+                        Text(
+                            text = "سبقت ×${snapshot.nearMissCount.toPersianDigits()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 
-            // Roadside Gas Station / Repair Shop Quick Action Buttons
+            // Roadside Gas Station / Repair Shop Quick Action Buttons (functional only)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 if (snapshot.nearGasStation && snapshot.phase == TripPhase.DRIVING) {
                     Surface(
@@ -619,7 +710,7 @@ fun DrivingScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                             Icon(Icons.Filled.LocalGasStation, contentDescription = "سوخت‌گیری", tint = Color.White, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("پمپ بنزین - پر کردن باک", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("پمپ بنزین", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -640,7 +731,7 @@ fun DrivingScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                             Icon(Icons.Filled.Build, contentDescription = "تعمیر", tint = Color.White, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("تعمیرگاه - تعمیر سریع", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("تعمیرگاه", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -680,140 +771,58 @@ fun DrivingScreen(
             }
         }
 
-        // 4. Bottom Controls (Touch Steering Wheel, Horn, Lights, Gear, Handbrake, Gas & Brake)
-        Column(
+        // 4. Clean Bottom Controls: ONLY Gas/Brake Pedals & Realistic 4-Spoke Truck Steering Wheel!
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            // Turn Signals & Hazard Flasher Row
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val leftActive = (snapshot.turnSignal == -1 || snapshot.turnSignal == 2) && snapshot.blinkOn
-                val hazardActive = snapshot.turnSignal == 2 && snapshot.blinkOn
-                val rightActive = (snapshot.turnSignal == 1 || snapshot.turnSignal == 2) && snapshot.blinkOn
-
-                ControlChipButton(
-                    label = "راهنما ►",
-                    icon = null,
-                    active = rightActive,
-                    activeColor = SaffronGold,
-                    onClick = { engine.toggleTurnSignal(1) },
-                    testTag = "btn_signal_right"
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                PedalButton(
+                    label = "گاز",
+                    color = if (throttleHeld) Color(0xFF22C55E) else SuccessGreen,
+                    pressed = throttleHeld,
+                    width = 72.dp,
+                    height = 102.dp,
+                    onPressedChange = { throttleHeld = it },
+                    testTag = "pedal_gas"
                 )
-                ControlChipButton(
-                    label = "فلاشر",
-                    icon = Icons.Filled.Warning,
-                    active = hazardActive,
-                    activeColor = DangerRed,
-                    onClick = { engine.toggleTurnSignal(2) },
-                    testTag = "btn_hazard_lights"
-                )
-                ControlChipButton(
-                    label = "◄ راهنما",
-                    icon = null,
-                    active = leftActive,
-                    activeColor = SaffronGold,
-                    onClick = { engine.toggleTurnSignal(-1) },
-                    testTag = "btn_signal_left"
+                PedalButton(
+                    label = "ترمز",
+                    color = if (brakeHeld) Color(0xFFEF4444) else DangerRed,
+                    pressed = brakeHeld,
+                    width = 64.dp,
+                    height = 84.dp,
+                    onPressedChange = { brakeHeld = it },
+                    testTag = "pedal_brake"
                 )
             }
 
-            // Utility strip: Horn, Lights, Handbrake, Gear D/R
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ControlChipButton(
-                        label = "بوق",
-                        icon = Icons.Filled.VolumeUp,
-                        active = false,
-                        activeColor = BenzAmber,
-                        onClick = {
-                            if (engine.triggerHorn()) {
-                                onHornSound()
-                            }
-                        },
-                        testTag = "btn_horn"
-                    )
-                    ControlChipButton(
-                        label = "چراغ",
-                        icon = Icons.Filled.Lightbulb,
-                        active = snapshot.headlightsOn,
-                        activeColor = SaffronGold,
-                        onClick = { engine.toggleHeadlights() },
-                        testTag = "btn_headlights"
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ControlChipButton(
-                        label = if (snapshot.handbrakeOn) "دستی ✓" else "ترمز دستی",
-                        icon = null,
-                        active = snapshot.handbrakeOn,
-                        activeColor = DangerRed,
-                        onClick = { engine.toggleHandbrake() },
-                        testTag = "btn_handbrake"
-                    )
-                    ControlChipButton(
-                        label = if (snapshot.gear == DriveGear.REVERSE) "دنده عقب (R)" else "دنده جلو (D)",
-                        icon = null,
-                        active = snapshot.gear == DriveGear.REVERSE,
-                        activeColor = BenzAmberDark,
-                        onClick = {
-                            val next = if (snapshot.gear == DriveGear.FORWARD) DriveGear.REVERSE else DriveGear.FORWARD
-                            engine.setGear(next)
-                        },
-                        testTag = "btn_gear_toggle"
-                    )
-                }
-            }
-
-            // Main Driving Controls: Touch Steering Wheel + Gas/Brake Pedals
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Pedals (Right in RTL? Using explicit side ordering)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
-                    // GAS Pedal
-                    PedalButton(
-                        label = "گاز",
-                        color = if (throttleHeld) Color(0xFF22C55E) else SuccessGreen,
-                        pressed = throttleHeld,
-                        width = 76.dp,
-                        height = 104.dp,
-                        onPressedChange = { throttleHeld = it },
-                        testTag = "pedal_gas"
-                    )
-                    // BRAKE Pedal
-                    PedalButton(
-                        label = "ترمز",
-                        color = if (brakeHeld) Color(0xFFEF4444) else DangerRed,
-                        pressed = brakeHeld,
-                        width = 68.dp,
-                        height = 88.dp,
-                        onPressedChange = { brakeHeld = it },
-                        testTag = "pedal_brake"
-                    )
-                }
-
-                // Touch Steering Wheel (drag left/right + crisp tap buttons)
-                TouchSteeringWheel(
+            when (settings.controlMode) {
+                ControlMode.WHEEL -> RealisticTruckSteeringWheel(
                     steerAngle = snapshot.steerAngle,
                     onSteerChange = { steerDrag = it },
+                    onHornTap = {
+                        if (engine.triggerHorn()) {
+                            onHornSound()
+                        }
+                    },
                     modifier = Modifier
-                        .size(116.dp)
+                        .size(144.dp)
                         .testTag("touch_steering_wheel")
+                )
+                ControlMode.BUTTONS -> SteeringButtonsControl(
+                    onSteerChange = { steerDrag = it },
+                    modifier = Modifier.testTag("buttons_steering_control")
+                )
+                ControlMode.GYROSCOPE -> GyroscopeTiltBadge(
+                    steerAngle = steerDrag,
+                    sensorAvailable = gyroAvailable,
+                    modifier = Modifier.testTag("gyroscope_steering_badge")
                 )
             }
         }
@@ -846,7 +855,7 @@ fun DrivingScreen(
                             textAlign = TextAlign.Center
                         )
                         DialogueBubbleCard(
-                            speaker = if (snapshot.phase == TripPhase.LOADING) trip.cargo.customerId else CharacterId.NASER,
+                            speaker = CharacterId.CARGO_BOSS,
                             text = if (snapshot.phase == TripPhase.LOADING) trip.cargo.briefFa else "خسته نباشی ناصر! بار سالم رسید مقصد."
                         )
                         LinearProgressIndicator(
@@ -884,6 +893,48 @@ fun DrivingScreen(
                         modifier = Modifier.padding(20.dp)
                     ) {
                         Text("توقف بازی", style = MaterialTheme.typography.headlineMedium, color = LapisNavy, fontWeight = FontWeight.ExtraBold)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "روش کنترل فرمان",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = LapisNavy,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                ControlMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = settings.controlMode == mode,
+                                        onClick = {
+                                            steerDrag = 0f
+                                            onControlModeChange(mode)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = mode.labelFa,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                fontSize = 11.sp
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PersianTurquoise,
+                                            selectedLabelColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("pause_control_${mode.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
                         NaserPrimaryButton(
                             text = "ادامه رانندگی",
                             icon = Icons.Filled.PlayArrow,
@@ -980,7 +1031,9 @@ fun DrivingScreen(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(20.dp)
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp)
                     ) {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(48.dp))
                         Text(
@@ -996,6 +1049,18 @@ fun DrivingScreen(
                             color = PersianTurquoise,
                             fontWeight = FontWeight.Bold
                         )
+                        arrivalExchange?.let { ex ->
+                            RahmanNaserDialoguePanel(
+                                exchange = ex,
+                                naserSpeaking = arrivalNaserSpeaking,
+                                onReplay = {
+                                    arrivalNaserSpeaking = false
+                                    arrivalExchange = onPlayRahmanExchange { isNaser ->
+                                        arrivalNaserSpeaking = isNaser
+                                    }
+                                }
+                            )
+                        }
                         if (stageOutro != null) {
                             DialogueBubbleCard(
                                 speaker = trip.storyStageNumber.let { GameCatalog.storyStage(it).speakerId },
@@ -1134,32 +1199,38 @@ private fun GpsRadarMinimap(
 }
 
 @Composable
-private fun ControlChipButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+private fun DashboardToggleIcon(
     active: Boolean,
     activeColor: Color,
+    contentDescription: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) activeColor else HudGlassDark,
-        border = BorderStroke(1.2.dp, if (active) Color.White else Color(0x55FFFFFF)),
-        modifier = Modifier
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
             .heightIn(min = 48.dp)
+            .semantics { this.contentDescription = contentDescription }
             .clickable(onClick = onClick)
             .testTag(testTag)
+            .padding(horizontal = 2.dp, vertical = 5.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (active) activeColor else Color(0x33FFFFFF),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (active) Color.White.copy(alpha = 0.85f) else Color(0x28FFFFFF)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
         ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
+            Box(contentAlignment = Alignment.Center) {
+                content()
             }
-            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1225,70 +1296,5 @@ private fun PedalButton(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun TouchSteeringWheel(
-    steerAngle: Float,
-    onSteerChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .clip(CircleShape)
-            .background(
-                androidx.compose.ui.graphics.Brush.radialGradient(
-                    listOf(Color(0xDD1E293B), Color(0xEE0B1928))
-                )
-            )
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = { onSteerChange(0f) },
-                    onDragCancel = { onSteerChange(0f) },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        val relX = ((change.position.x / size.width) - 0.5f) * 2.4f
-                        onSteerChange(relX.coerceIn(-1f, 1f))
-                    }
-                )
-            }
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val r = size.minDimension * 0.44f
-            rotate(degrees = steerAngle * 80f, pivot = center) {
-                // Thick outer leather grip
-                drawCircle(Color(0xFF0F172A), radius = r, center = center, style = Stroke(width = 22f))
-                // Polished walnut wood accent ring
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.sweepGradient(
-                        listOf(Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFF78350F), Color(0xFFB45309))
-                    ),
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = 10f)
-                )
-                // Top center marker band
-                drawLine(Color(0xFFEF4444), Offset(center.x, center.y - r - 9f), Offset(center.x, center.y - r + 9f), 8f)
-                // Brushed chrome spokes
-                drawLine(Color(0xFFE2E8F0), Offset(center.x - r, center.y), Offset(center.x + r, center.y), 12f)
-                drawLine(Color(0xFFE2E8F0), center, Offset(center.x, center.y + r), 12f)
-                // Center horn medallion
-                drawCircle(Color(0xFF0F172A), radius = 19f, center = center)
-                drawCircle(SaffronGold, radius = 19f, center = center, style = Stroke(width = 3f))
-                drawCircle(BenzAmberDark, radius = 9f, center = center)
-            }
-        }
-        Text(
-            text = "فرمان",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xDDFFFFFF),
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 7.dp)
-        )
     }
 }

@@ -1,0 +1,6 @@
+{
+  "name": "ناصر شوفر",
+  "description": "بازی شبیه‌ساز رانندگی کامیون و باربری ایرانی با محیط سه‌بعدی، بازار بار، گاراژ، ۷ مرحله داستانی و کاراکترهای کارتونی.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

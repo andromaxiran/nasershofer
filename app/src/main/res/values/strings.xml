@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">ناصر شوفر</string>
+    <string name="app_subtitle">شبیه‌ساز رانندگی کامیون و باربری ایرانی</string>
+    <string name="menu_start_game">شروع بازی</string>
+    <string name="menu_continue_story">ادامه داستان</string>
+    <string name="menu_cargo_market">بازار بار</string>
+    <string name="menu_garage">گاراژ</string>
+    <string name="menu_coin_store">فروشگاه سکه</string>
+    <string name="menu_upgrade_truck">ارتقای کامیون</string>
+    <string name="menu_iran_map">نقشه ایران</string>
+    <string name="menu_daily_missions">مأموریت‌های روزانه</string>
+    <string name="menu_settings">تنظیمات</string>
+    <string name="cd_naser_portrait">تصویر کارتونی ناصر شوفر</string>
+    <string name="cd_cargo_boss_portrait">تصویر کارتونی صاحب باربری</string>
+    <string name="cd_garage_background">نمای گاراژ ایرانی</string>
+    <string name="cd_highway_background">نمای جاده کوهستانی و بیابانی ایران</string>
+</resources>

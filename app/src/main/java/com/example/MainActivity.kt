@@ -100,6 +100,7 @@ private fun NaserShoferApp(viewModel: GameViewModel) {
                         summary = summary,
                         onHornSound = { viewModel.musicManager.playHorn() },
                         onCrashSound = { viewModel.musicManager.playCrash() },
+                        onCoinSound = { viewModel.musicManager.playCoin() },
                         onVoiceEvent = { event -> viewModel.musicManager.playVoice(event) },
                         onPlayRahmanExchange = { onPhase -> viewModel.musicManager.playRahmanExchange(onPhase) },
                         onPlayMechanicExchange = { onPhase -> viewModel.musicManager.playMechanicExchange(onPhase) },

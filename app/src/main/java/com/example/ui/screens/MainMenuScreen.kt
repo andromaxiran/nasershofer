@@ -250,6 +250,18 @@ fun MainMenuScreen(
                             )
                         }
                     }
+                    // Showroom metallic floor sheen accent strip
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, PersianTurquoise, SaffronGold, PersianTurquoise, Color.Transparent)
+                                )
+                            )
+                    )
                 }
             }
 

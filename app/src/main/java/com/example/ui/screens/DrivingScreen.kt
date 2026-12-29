@@ -91,6 +91,7 @@ import com.example.game.model.DeliverySummary
 import com.example.game.model.DriveGear
 import com.example.game.model.GameCatalog
 import com.example.game.ui.HighwayCanvas
+import com.example.game.ui.LoadingYardScene
 import com.example.ui.ActiveTripConfig
 import com.example.ui.components.DialogueBubbleCard
 import com.example.ui.components.GyroscopeSteeringEffect
@@ -100,6 +101,9 @@ import com.example.ui.components.NaserPrimaryButton
 import com.example.ui.components.RahmanNaserDialoguePanel
 import com.example.ui.components.RealisticTruckSteeringWheel
 import com.example.ui.components.SteeringButtonsControl
+import com.example.ui.components.StoryIllustrationCard
+import com.example.ui.components.StorySceneOverlay
+import com.example.ui.components.storyIllustrationRes
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.BenzAmber
 import com.example.ui.theme.BenzAmberDark
@@ -120,10 +124,11 @@ fun DrivingScreen(
     summary: DeliverySummary?,
     onHornSound: () -> Unit,
     onCrashSound: () -> Unit,
+    onCoinSound: () -> Unit,
     onVoiceEvent: (NaserVoiceEvent) -> Unit,
     onPlayRahmanExchange: ((Boolean) -> Unit) -> RahmanExchange,
     onPlayMechanicExchange: ((Boolean) -> Unit) -> MechanicExchange,
-    onFinishDelivery: (damagePercent: Int, remainingFuel: Float, timeRemainingRatio: Float, hornsUsed: Int, rivalWon: Boolean, policeFines: Int) -> Unit,
+    onFinishDelivery: (damagePercent: Int, remainingFuel: Float, timeRemainingRatio: Float, hornsUsed: Int, rivalWon: Boolean, policeFines: Int, roadCoinsCollected: Int, roadCoinBonus: Int) -> Unit,
     onQuickRefuel: (currentFuel: Float, currentDamage: Float) -> Unit,
     onQuickRepair: (currentFuel: Float, currentDamage: Float) -> Unit,
     onSaveVitals: (fuel: Float, damage: Float) -> Unit,
@@ -148,11 +153,14 @@ fun DrivingScreen(
     var prevVoiceSeq by remember { mutableIntStateOf(0) }
     var prevNearMissSeq by remember { mutableIntStateOf(0) }
     var nearMissBannerTimer by remember { mutableFloatStateOf(0f) }
+    var prevCoinCollectSeq by remember { mutableIntStateOf(0) }
+    var coinPopupTimer by remember { mutableFloatStateOf(0f) }
     var gyroAvailable by remember { mutableStateOf(true) }
     var arrivalExchange by remember { mutableStateOf<RahmanExchange?>(null) }
     var arrivalNaserSpeaking by remember { mutableStateOf(false) }
     var roadsideMechanicExchange by remember { mutableStateOf<MechanicExchange?>(null) }
     var roadsideMechanicNaserSpeaking by remember { mutableStateOf(false) }
+    var showStoryIntro by remember(trip.cargo.id, trip.storyStageNumber) { mutableStateOf(trip.storyStageNumber != null) }
 
     LaunchedEffect(roadsideMechanicExchange) {
         if (roadsideMechanicExchange != null) {
@@ -162,7 +170,7 @@ fun DrivingScreen(
     }
 
     GyroscopeSteeringEffect(
-        enabled = settings.controlMode == ControlMode.GYROSCOPE && !isPaused && snapshot.phase == TripPhase.DRIVING,
+        enabled = settings.controlMode == ControlMode.GYROSCOPE && !isPaused && !showStoryIntro && snapshot.phase == TripPhase.DRIVING,
         onSteerChange = { steerDrag = it },
         onAvailabilityChanged = { gyroAvailable = it }
     )
@@ -172,6 +180,8 @@ fun DrivingScreen(
         prevVoiceSeq = 0
         prevNearMissSeq = 0
         nearMissBannerTimer = 0f
+        prevCoinCollectSeq = 0
+        coinPopupTimer = 0f
         arrivalExchange = null
         arrivalNaserSpeaking = false
         engine.resetTrip(
@@ -202,7 +212,7 @@ fun DrivingScreen(
     }
 
     // Main 60fps simulation loop
-    LaunchedEffect(isPaused, settings.steeringSensitivity, settings.dayNightSpeed, settings.graphicsQuality) {
+    LaunchedEffect(isPaused, showStoryIntro, settings.steeringSensitivity, settings.dayNightSpeed, settings.graphicsQuality) {
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->
@@ -210,7 +220,7 @@ fun DrivingScreen(
                 val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = now
 
-                if (!isPaused) {
+                if (!isPaused && !showStoryIntro) {
                     engine.throttlePressed = throttleHeld
                     engine.brakePressed = brakeHeld
                     engine.steerInput = steerDrag
@@ -241,13 +251,23 @@ fun DrivingScreen(
                     } else if (nearMissBannerTimer > 0f) {
                         nearMissBannerTimer = (nearMissBannerTimer - dt).coerceAtLeast(0f)
                     }
+                    if (s.coinCollectSeq != prevCoinCollectSeq) {
+                        prevCoinCollectSeq = s.coinCollectSeq
+                        coinPopupTimer = 1.25f
+                        onCoinSound()
+                        if (settings.hapticsEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    } else if (coinPopupTimer > 0f) {
+                        coinPopupTimer = (coinPopupTimer - dt).coerceAtLeast(0f)
+                    }
                     snapshot = s
 
                     if (s.phase == TripPhase.COMPLETED && !finishedReported) {
                         finishedReported = true
                         val timeRatio = ((s.targetTimeSec - s.elapsedSec) / s.targetTimeSec).coerceIn(0f, 1f)
                         val rivalWon = s.rivalDeltaMeters <= 0
-                        onFinishDelivery(s.damage.roundToInt(), s.fuel, timeRatio, s.hornsUsed, rivalWon, s.policeFines)
+                        onFinishDelivery(s.damage.roundToInt(), s.fuel, timeRatio, s.hornsUsed, rivalWon, s.policeFines, s.roadCoinsCollected, s.roadCoinBonus)
                     }
                 }
             }
@@ -376,7 +396,7 @@ fun DrivingScreen(
                                     fontSize = 10.sp
                                 )
                                 Text(
-                                    text = "${profile.coins.toPersianDigits()} سکه",
+                                    text = "${(profile.coins + snapshot.roadCoinBonus).toPersianDigits()} سکه",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SaffronGold,
                                     fontWeight = FontWeight.ExtraBold,
@@ -701,6 +721,23 @@ fun DrivingScreen(
                         )
                     }
                 }
+
+                if (coinPopupTimer > 0f) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFFB45309),
+                        border = BorderStroke(1.5.dp, SaffronGold)
+                    ) {
+                        Text(
+                            text = "+${snapshot.lastCoinValue.toPersianDigits()} سکه بهار آزادی",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFFBEB),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             // Roadside Gas Station / Repair Shop Quick Action Buttons (functional only)
@@ -864,41 +901,96 @@ fun DrivingScreen(
             }
         }
 
-        // 5. Loading / Unloading Phase Overlay
+        // 5. Loading / Unloading Phase Overlay with Animated Freight Yard, Crane & Forklift
         if (snapshot.phase == TripPhase.LOADING || snapshot.phase == TripPhase.UNLOADING) {
+            val isLoadingPhase = snapshot.phase == TripPhase.LOADING
+            val pct = (snapshot.phaseProgress * 100f).roundToInt().coerceIn(0, 100)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x990D1B2A))
-                    .padding(24.dp)
+                    .background(Color(0xB8091420))
+                    .padding(18.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xF5FFFBF0),
-                    border = BorderStroke(2.dp, BenzAmber),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xF7FFFBF0),
+                    border = BorderStroke(2.5.dp, BenzAmber),
+                    shadowElevation = 14.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = if (snapshot.phase == TripPhase.LOADING) "در حال بارگیری ${trip.cargo.titleFa}" else "در حال تخلیه در ${toCity.nameFa}",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = LapisNavy,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isLoadingPhase) "در حال بارگیری ${trip.cargo.titleFa}" else "در حال تخلیه در ${toCity.nameFa}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = LapisNavy,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isLoadingPhase) PersianTurquoise else SuccessGreen
+                            ) {
+                                Text(
+                                    text = "${pct.toPersianDigits()}٪ • ${trip.cargo.weightTons.toPersianDigits()} تن",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(186.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF0F2134))
+                        ) {
+                            LoadingYardScene(
+                                truckSpec = truckSpec,
+                                truckColorIndex = truckState?.colorIndex ?: truckSpec.defaultColorIndex,
+                                wheelIndex = truckState?.wheelStyleIndex ?: 0,
+                                cargoCategory = trip.cargo.category,
+                                progress = snapshot.phaseProgress,
+                                isLoading = isLoadingPhase,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xCC0D1B2A),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isLoadingPhase) "جرثقیل دروازه‌ای پایانه" else "لیفتراک تخلیه بار",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SaffronGold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
                         DialogueBubbleCard(
                             speaker = CharacterId.CARGO_BOSS,
-                            text = if (snapshot.phase == TripPhase.LOADING) trip.cargo.briefFa else "خسته نباشی ناصر! بار سالم رسید مقصد."
+                            text = if (isLoadingPhase) trip.cargo.briefFa else "خسته نباشی ناصر! بار سالم رسید مقصد."
                         )
                         LinearProgressIndicator(
                             progress = { snapshot.phaseProgress },
-                            color = PersianTurquoise,
-                            trackColor = Color(0xFFE5E7EB),
+                            color = if (isLoadingPhase) PersianTurquoise else SuccessGreen,
+                            trackColor = Color(0xFFE5DAC2),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(10.dp)
@@ -1114,17 +1206,22 @@ fun DrivingScreen(
                                 if (summary.timeBonus > 0) SummaryRow("پاداش سرعت", "+${summary.timeBonus.toPersianDigits()} سکه", SuccessGreen)
                                 if (summary.rivalBonus > 0) SummaryRow("پاداش پیروزی بر رقیب", "+${summary.rivalBonus.toPersianDigits()} سکه", SuccessGreen)
                                 if (summary.storyBonus > 0) SummaryRow("پاداش داستان", "+${summary.storyBonus.toPersianDigits()} سکه", BenzAmberDark)
+                                if (summary.roadCoinBonus > 0) SummaryRow("سکه بهار آزادی (${summary.roadCoinsCollected.toPersianDigits()} عدد)", "+${summary.roadCoinBonus.toPersianDigits()} سکه", Color(0xFFB45309))
                                 if (summary.damagePenalty > 0) SummaryRow("خسارت بار (${summary.damagePercent.toPersianDigits()}٪)", "-${summary.damagePenalty.toPersianDigits()} سکه", DangerRed)
                                 if (summary.policeFines > 0) SummaryRow("جریمه پلیس راه", "-${summary.policeFines.toPersianDigits()} سکه", DangerRed)
                                 SummaryRow("دریافتی کل", "${summary.totalPayout.toPersianDigits()} سکه", LapisNavy, bold = true)
                             }
                         }
                         if (summary.newStageUnlocked != null) {
-                            Text(
-                                text = "مرحله داستانی ${summary.newStageUnlocked.toPersianDigits()} باز شد!",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = BenzAmberDark,
-                                fontWeight = FontWeight.ExtraBold
+                            StoryIllustrationCard(
+                                imageRes = storyIllustrationRes(summary.newStageUnlocked),
+                                contentDescription = "باز شدن مرحله داستانی جدید",
+                                badgeText = "قصه جدید باز شد",
+                                captionTitle = "مرحله ${summary.newStageUnlocked.toPersianDigits()} باز شد!",
+                                captionSubtitle = GameCatalog.storyStage(summary.newStageUnlocked).titleFa,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(145.dp)
                             )
                         }
                         NaserPrimaryButton(
@@ -1138,6 +1235,17 @@ fun DrivingScreen(
                     }
                 }
             }
+        }
+
+        // 9. Opening 2D Comic Story Scene Overlay (skippable) for story-mode trips
+        val storyStageNum = trip.storyStageNumber
+        if (showStoryIntro && storyStageNum != null && summary == null) {
+            StorySceneOverlay(
+                stage = GameCatalog.storyStage(storyStageNum),
+                buttonText = "بزن بریم تو جاده!",
+                onContinue = { showStoryIntro = false },
+                onDismiss = { showStoryIntro = false }
+            )
         }
     }
 }

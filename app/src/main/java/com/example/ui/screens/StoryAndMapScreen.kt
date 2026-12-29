@@ -59,9 +59,13 @@ import com.example.R
 import com.example.data.local.PlayerProfileEntity
 import com.example.game.model.GameCatalog
 import com.example.game.model.RoadBiome
+import com.example.game.model.StoryStage
 import com.example.ui.components.DialogueBubbleCard
 import com.example.ui.components.NaserPrimaryButton
 import com.example.ui.components.ScreenTopBar
+import com.example.ui.components.StoryIllustrationCard
+import com.example.ui.components.StorySceneOverlay
+import com.example.ui.components.storyIllustrationRes
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.BenzAmber
 import com.example.ui.theme.BenzAmberDark
@@ -80,67 +84,47 @@ fun StoryScreen(
     onOpenCoinStore: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
+    var previewStage by remember { mutableStateOf<StoryStage?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(WarmCream)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        ScreenTopBar(
-            title = "داستان ناصر شوفر",
-            coins = profile.coins,
-            onBack = onBack,
-            onCoinsClick = onOpenCoinStore
-        )
+    BackHandler(onBack = {
+        if (previewStage != null) previewStage = null else onBack()
+    })
 
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(WarmCream)
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(145.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                ) {
-                    val preview = if (LocalInspectionMode.current) painterResource(R.drawable.img_iran_highway) else null
-                    AsyncImage(
-                        model = R.drawable.img_iran_highway,
-                        contentDescription = "جاده‌های ایران",
-                        placeholder = preview,
-                        error = preview,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
+            ScreenTopBar(
+                title = "داستان ناصر شوفر",
+                coins = profile.coins,
+                onBack = onBack,
+                onCoinsClick = onOpenCoinStore
+            )
+
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item {
+                    StoryIllustrationCard(
+                        imageRes = R.drawable.img_story_khavar_naser,
+                        contentDescription = "ناصر شوفر با خاور بنز زرد",
+                        badgeText = "قصه مصور",
+                        captionTitle = "داستان ناصر شوفر و خاور بنز",
+                        captionSubtitle = "مرحله فعلی: ${profile.storyStageUnlocked.toPersianDigits()} از ۷ • برای دیدن قصه روی مراحل بزن",
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(Brush.verticalGradient(listOf(Color(0x220D1B2A), Color(0xCC0D1B2A))))
+                            .fillMaxWidth()
+                            .height(215.dp)
+                            .clickable {
+                                previewStage = GameCatalog.storyStage(profile.storyStageUnlocked)
+                            }
                     )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(14.dp)
-                    ) {
-                        Text(
-                            text = "مسیر تبدیل شدن به سلطان باربری ایران",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = SaffronGold,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "مرحله فعلی: ${profile.storyStageUnlocked.toPersianDigits()} از ۷",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White
-                        )
-                    }
                 }
-            }
 
             items(GameCatalog.storyStages, key = { it.stageNumber }) { stage ->
                 val unlocked = stage.stageNumber <= profile.storyStageUnlocked
@@ -186,6 +170,14 @@ fun StoryScreen(
                         }
 
                         if (unlocked) {
+                            StoryIllustrationCard(
+                                imageRes = storyIllustrationRes(stage.stageNumber),
+                                contentDescription = stage.titleFa,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(126.dp)
+                                    .clickable { previewStage = stage }
+                            )
                             DialogueBubbleCard(speaker = stage.speakerId, text = stage.introDialogueFa)
                             NaserPrimaryButton(
                                 text = if (completed) "تکرار این مرحله" else "شروع مرحله ${stage.stageNumber.toPersianDigits()}",
@@ -200,6 +192,20 @@ fun StoryScreen(
                     }
                 }
             }
+        }
+        }
+
+        val activePreview = previewStage
+        if (activePreview != null) {
+            StorySceneOverlay(
+                stage = activePreview,
+                buttonText = "شروع مرحله ${activePreview.stageNumber.toPersianDigits()}",
+                onContinue = {
+                    previewStage = null
+                    onPlayStage(activePreview.stageNumber)
+                },
+                onDismiss = { previewStage = null }
+            )
         }
     }
 }

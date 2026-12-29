@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.example.data.local.GraphicsQuality
 import com.example.game.engine.DrivingSnapshot
 import com.example.game.engine.HazardType
+import com.example.game.engine.RoadCoin
 import com.example.game.engine.RoadHazard
 import com.example.game.engine.RoadPhysicsEngine
 import com.example.game.engine.RoadProp
@@ -69,10 +70,13 @@ fun HighwayCanvas(
             CameraMode.CABIN -> h * 0.43f
             CameraMode.FREE -> h * 0.33f
         }
-        val horizonY = baseHorizon - snapshot.hillPhase * h * 0.085f + snapshot.bumpOffset * 0.6f
+        val speedRatioNorm = (abs(snapshot.speedKmh) / 140f).coerceIn(0f, 1f)
+        val idleVibe = sin(snapshot.elapsedSec * 34f) * (if (abs(snapshot.speedKmh) < 6f) 0.55f else 0.18f)
+        val horizonY = baseHorizon - snapshot.hillPhase * h * 0.085f + snapshot.bumpOffset * 0.6f + idleVibe
         val orbitShift = if (cameraMode == CameraMode.FREE) snapshot.cameraOrbitX * w * 0.14f else 0f
         val vanishX = w * 0.5f + orbitShift
         val nightAlpha = nightStrength(snapshot.dayTime)
+        val isWetRoad = snapshot.weather == WeatherType.CLOUDY
 
         // 1. Biome-Specific Atmospheric Sky Gradient
         drawRect(
@@ -282,9 +286,9 @@ fun HighwayCanvas(
         // 3. WIDE Curved & Undulating Uphill/Downhill 3D Highway Strips (Back-to-Front!)
         val roadStrips = if (graphicsQuality == GraphicsQuality.LOW) 28 else 48
         val bottomRoadHalf = when (cameraMode) {
-            CameraMode.THIRD_PERSON -> w * 0.82f // Extra-wide multi-lane commanding highway!
-            CameraMode.CABIN -> w * 0.92f
-            CameraMode.FREE -> w * 0.68f
+            CameraMode.THIRD_PERSON -> w * (0.82f + speedRatioNorm * 0.045f) // Extra-wide multi-lane commanding highway with dynamic speed FOV feel!
+            CameraMode.CABIN -> w * (0.92f + speedRatioNorm * 0.04f)
+            CameraMode.FREE -> w * (0.68f + speedRatioNorm * 0.03f)
         }
         val playerOffsetPx = -snapshot.roadX * bottomRoadHalf * 0.56f
 
@@ -362,9 +366,17 @@ fun HighwayCanvas(
                 shoulderColor
             )
 
-            // High-detail asphalt with worn grain tone variation
-            val asphaltDayA = if (biome == RoadBiome.SNOW_PASS) Color(0xFF475569) else Color(0xFF3A414C)
-            val asphaltDayB = if (biome == RoadBiome.SNOW_PASS) Color(0xFF3B4758) else Color(0xFF2D333C)
+            // High-detail asphalt with worn grain tone variation & glistening wet-road darkening
+            val asphaltDayA = when {
+                biome == RoadBiome.SNOW_PASS -> Color(0xFF475569)
+                isWetRoad -> Color(0xFF28313D)
+                else -> Color(0xFF3A414C)
+            }
+            val asphaltDayB = when {
+                biome == RoadBiome.SNOW_PASS -> Color(0xFF3B4758)
+                isWetRoad -> Color(0xFF1F2732)
+                else -> Color(0xFF2D333C)
+            }
             val asphaltColor = if (stripePhase) {
                 lerp(asphaltDayA, Color(0xFF161B23), nightAlpha)
             } else {
@@ -381,7 +393,7 @@ fun HighwayCanvas(
                 asphaltColor
             )
 
-            // Darker worn tire track sheen + asphalt grain speckle
+            // Darker worn tire track sheen + glistening wet rain sky reflection pools
             if (graphicsQuality != GraphicsQuality.LOW && i > 4) {
                 val trackColor = lerp(Color(0x1E000000), Color(0x1494A3B8), nightAlpha)
                 for (tr in listOf(-0.62f, 0f, 0.62f)) {
@@ -394,6 +406,19 @@ fun HighwayCanvas(
                             close()
                         },
                         trackColor
+                    )
+                }
+                if (isWetRoad && stripePhase && i % 3 == 0) {
+                    val sheenCol = lerp(Color(0x28BAE6FD), Color(0x22FEF08A), nightAlpha)
+                    drawPath(
+                        Path().apply {
+                            moveTo(cx0 - hw0 * 0.44f, y0)
+                            lineTo(cx0 + hw0 * 0.44f, y0)
+                            lineTo(cx1 + hw1 * 0.44f, y1 + 1.5f)
+                            lineTo(cx1 - hw1 * 0.44f, y1 + 1.5f)
+                            close()
+                        },
+                        sheenCol
                     )
                 }
             }
@@ -551,13 +576,18 @@ fun HighwayCanvas(
         val playerDepthRatio = ((playerGroundY - horizonY) / (h - horizonY).coerceAtLeast(1f)).coerceIn(0.01f, 1f)
         val playerZ = 1f - playerDepthRatio.pow(1f / 1.80f)
 
-        val renderQueue = ArrayList<RoadLayerItem>(overheadGantries.size + sortedHazards.size + 2)
+        val renderQueue = ArrayList<RoadLayerItem>(overheadGantries.size + sortedHazards.size + engine.coinsPool.size + 2)
         for (gantry in overheadGantries) {
             renderQueue.add(RoadLayerItem.Gantry(gantry))
         }
         for (hazard in sortedHazards) {
             if (hazard.type != HazardType.POTHOLE && hazard.type != HazardType.CRACK) {
                 renderQueue.add(RoadLayerItem.Hazard(hazard))
+            }
+        }
+        for (coin in engine.coinsPool) {
+            if (coin.active && coin.z in 0.02f..0.98f) {
+                renderQueue.add(RoadLayerItem.GoldCoin(coin))
             }
         }
         if (snapshot.rivalVisibleZ in 0.12f..0.95f) {
@@ -585,7 +615,20 @@ fun HighwayCanvas(
                 )
                 is RoadLayerItem.Hazard -> {
                     val (hx, hy, hs) = projectVehicleSpline(item.hazard.z, item.hazard.laneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
-                    drawRoadHazard(item.hazard, hx, hy, hs, nightAlpha, snapshot.scrollZ, snapshot.policeSirenFlash)
+                    drawRoadHazard(item.hazard, hx, hy, hs, nightAlpha, snapshot.scrollZ, snapshot.policeSirenFlash, isWetRoad)
+                }
+                is RoadLayerItem.GoldCoin -> {
+                    val (cx, cy, cs) = projectVehicleSpline(item.coin.z, item.coin.laneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
+                    drawBaharAzadiCoin(
+                        x = cx,
+                        groundY = cy,
+                        s = cs,
+                        elapsedSec = snapshot.elapsedSec,
+                        spinOffset = item.coin.spinOffset,
+                        valueCoins = item.coin.valueCoins,
+                        nightAlpha = nightAlpha,
+                        coinPaint = signPaint
+                    )
                 }
                 is RoadLayerItem.Rival -> {
                     val (rx, ry, rs) = projectVehicleSpline(item.z, snapshot.rivalLaneX, horizonY, h, vanishX, playerOffsetPx, bottomRoadHalf, snapshot, w)
@@ -600,7 +643,8 @@ fun HighwayCanvas(
                         brakeActive = false,
                         tiltDeg = snapshot.curveAtPlayer * 3.5f,
                         bumpY = 0f,
-                        wheelSpin = snapshot.scrollZ * 10f
+                        wheelSpin = snapshot.scrollZ * 10f,
+                        wetRoad = isWetRoad
                     )
                     if (rs > 0.22f) {
                         val badgeY = ry - 185f * rs
@@ -626,15 +670,16 @@ fun HighwayCanvas(
                     CameraMode.THIRD_PERSON -> drawRearPlayerTruck(
                         centerX = w * 0.5f,
                         groundY = h * 0.88f,
-                        scale = (w / 295f).coerceIn(1.12f, 1.92f),
+                        scale = (w / 295f).coerceIn(1.12f, 1.92f) * (1f - speedRatioNorm * 0.045f),
                         bodyColor = colorOption.primary,
                         accentColor = colorOption.accent,
                         cargoCategory = cargoCategory,
                         headlightsOn = snapshot.headlightsOn,
                         brakeActive = brakePressed || snapshot.handbrakeOn,
                         tiltDeg = snapshot.steerAngle * 5.8f - snapshot.curveAtPlayer * 2.8f,
-                        bumpY = snapshot.bumpOffset,
-                        wheelSpin = snapshot.scrollZ * 12f
+                        bumpY = snapshot.bumpOffset + idleVibe,
+                        wheelSpin = snapshot.scrollZ * 12f,
+                        wetRoad = isWetRoad
                     )
                     CameraMode.FREE -> drawRearPlayerTruck(
                         centerX = w * 0.5f + orbitShift * 0.35f,
@@ -646,8 +691,9 @@ fun HighwayCanvas(
                         headlightsOn = snapshot.headlightsOn,
                         brakeActive = brakePressed || snapshot.handbrakeOn,
                         tiltDeg = snapshot.steerAngle * 4.8f + snapshot.cameraOrbitX * 6f,
-                        bumpY = snapshot.bumpOffset * 0.6f,
-                        wheelSpin = snapshot.scrollZ * 12f
+                        bumpY = snapshot.bumpOffset * 0.6f + idleVibe * 0.6f,
+                        wheelSpin = snapshot.scrollZ * 12f,
+                        wetRoad = isWetRoad
                     )
                     CameraMode.CABIN -> Unit
                 }
@@ -660,10 +706,12 @@ fun HighwayCanvas(
                 speedKmh = snapshot.speedKmh,
                 rpmRatio = snapshot.rpmRatio,
                 steerAngle = snapshot.steerAngle,
-                bumpOffset = snapshot.bumpOffset,
+                bumpOffset = snapshot.bumpOffset + idleVibe,
                 headlightsOn = snapshot.headlightsOn,
                 bodyColor = colorOption.primary,
                 scrollZ = snapshot.scrollZ,
+                elapsedSec = snapshot.elapsedSec,
+                wipersActive = isWetRoad || snapshot.weather == WeatherType.SNOWY,
                 nightAlpha = nightAlpha,
                 turnSignal = snapshot.turnSignal,
                 blinkOn = snapshot.blinkOn
@@ -687,7 +735,22 @@ fun HighwayCanvas(
             }
         }
 
-        // 9. Atmospheric Snowfall or Dust Motes
+        // 9. Atmospheric Rain Streaks, Snowfall or Dust Motes + Biome Color Grading
+        if (isWetRoad && graphicsQuality != GraphicsQuality.LOW) {
+            val dropCount = if (graphicsQuality == GraphicsQuality.HIGH) 56 else 30
+            val rainColor = lerp(Color(0x55E0F2FE), Color(0x4493C5FD), nightAlpha)
+            for (r in 0 until dropCount) {
+                val rx = ((r * 83 + snapshot.elapsedSec * 90f) % 100f) / 100f * w
+                val ry = ((r * 47 + snapshot.elapsedSec * 420f) % 100f) / 100f * h
+                drawLine(
+                    color = rainColor,
+                    start = Offset(rx, ry),
+                    end = Offset(rx - 10f, ry + 34f),
+                    strokeWidth = if (r % 3 == 0) 2.2f else 1.4f
+                )
+            }
+            drawRect(Color(0x160EA5E9))
+        }
         if (snapshot.weather == WeatherType.SNOWY) {
             for (p in engine.dustParticles) {
                 drawCircle(Color.White.copy(alpha = 0.88f), radius = p.size * 1.25f, center = Offset(p.x * w, p.y * h))
@@ -699,6 +762,19 @@ fun HighwayCanvas(
             }
             if (snapshot.weather == WeatherType.DUSTY) {
                 drawRect(Color(0x28D97706))
+            }
+        }
+        // Subtle cinematic biome & golden-hour color grading wash
+        if (graphicsQuality != GraphicsQuality.LOW) {
+            val gradeTint = when {
+                snapshot.dayTime in 0.68f..0.82f -> Color(0x1AF59E0B)
+                snapshot.dayTime in 0.18f..0.28f -> Color(0x18FB923C)
+                biome == RoadBiome.SNOW_PASS -> Color(0x14BAE6FD)
+                biome == RoadBiome.NORTH_FOREST -> Color(0x120E7C7B)
+                else -> Color.Transparent
+            }
+            if (gradeTint != Color.Transparent) {
+                drawRect(gradeTint)
             }
         }
 
@@ -735,6 +811,11 @@ private sealed interface RoadLayerItem {
         override val drawOrder: Int get() = 0
     }
 
+    class GoldCoin(val coin: RoadCoin) : RoadLayerItem {
+        override val z: Float get() = coin.z
+        override val drawOrder: Int get() = 0
+    }
+
     class Rival(override val z: Float) : RoadLayerItem {
         override val drawOrder: Int get() = 0
     }
@@ -746,6 +827,134 @@ private sealed interface RoadLayerItem {
     class Gantry(val prop: RoadProp) : RoadLayerItem {
         override val z: Float get() = prop.z
         override val drawOrder: Int get() = 1
+    }
+}
+
+/**
+ * Draws a spinning 3D-perspective Iranian Bahar Azadi gold coin floating above the road
+ * with a thick milled gold rim, radiant halo, inner emblem relief, and sparkle glint.
+ */
+private fun DrawScope.drawBaharAzadiCoin(
+    x: Float,
+    groundY: Float,
+    s: Float,
+    elapsedSec: Float,
+    spinOffset: Float,
+    valueCoins: Int,
+    nightAlpha: Float,
+    coinPaint: Paint
+) {
+    val isGrand = valueCoins >= 50
+    val bob = sin(elapsedSec * 4.2f + spinOffset) * 7f * s
+    val radius = (if (isGrand) 34f else 28f) * s
+    val cy = groundY - radius * 1.48f + bob
+    val spinCos = cos(elapsedSec * 4.6f + spinOffset)
+    val faceW = (abs(spinCos) * radius * 2f).coerceAtLeast(radius * 0.24f)
+    val coinH = radius * 2f
+    val thickness = (1f - abs(spinCos)) * radius * 0.36f + 3f * s
+
+    // Floating asphalt contact shadow (grows subtly softer as coin bobs higher)
+    val shadowScale = (1f - bob / (radius * 4f + 1f)).coerceIn(0.75f, 1.2f)
+    drawOval(
+        color = Color(0x66000000),
+        topLeft = Offset(x - radius * 0.85f * shadowScale, groundY - 7f * s),
+        size = Size(radius * 1.70f * shadowScale, 14f * s)
+    )
+
+    // Radiant golden glow halo (brighter at night and on rare 50-coin Bahar Azadi)
+    val haloRadius = radius * (if (isGrand) 2.25f else 1.85f)
+    val haloAlpha = (if (isGrand) 0.56f else 0.40f) + nightAlpha * 0.24f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                (if (isGrand) Color(0xFFFFF7B0) else Color(0xFFFDE047)).copy(alpha = haloAlpha),
+                Color(0xFFF59E0B).copy(alpha = haloAlpha * 0.45f),
+                Color.Transparent
+            ),
+            center = Offset(x, cy),
+            radius = haloRadius
+        ),
+        radius = haloRadius,
+        center = Offset(x, cy)
+    )
+
+    // Thick 3D milled gold edge (visible during rotation)
+    drawOval(
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFF92400E), Color(0xFFF59E0B), Color(0xFF78350F)),
+            startY = cy - radius,
+            endY = cy + radius
+        ),
+        topLeft = Offset(x - faceW * 0.5f - (if (spinCos >= 0f) thickness * 0.5f else -thickness * 0.1f), cy - radius),
+        size = Size(faceW + thickness * 0.65f, coinH)
+    )
+
+    // Main 24k Bahar Azadi gold face with warm metallic gradient
+    drawOval(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFFFFFBEB), Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFB45309)),
+            start = Offset(x - faceW * 0.5f, cy - radius),
+            end = Offset(x + faceW * 0.5f, cy + radius)
+        ),
+        topLeft = Offset(x - faceW * 0.5f, cy - radius),
+        size = Size(faceW, coinH)
+    )
+
+    // Outer milled beaded rim outline
+    drawOval(
+        color = Color(0xFF92400E),
+        topLeft = Offset(x - faceW * 0.5f, cy - radius),
+        size = Size(faceW, coinH),
+        style = Stroke(width = (2.4f * s).coerceIn(1f, 4.5f))
+    )
+
+    // Inner recessed relief circle & emblem shimmer when facing the camera
+    if (abs(spinCos) > 0.28f) {
+        val innerW = faceW * 0.74f
+        val innerH = coinH * 0.74f
+        drawOval(
+            color = Color(0xFFFEF08A),
+            topLeft = Offset(x - innerW * 0.5f, cy - innerH * 0.5f),
+            size = Size(innerW, innerH),
+            style = Stroke(width = (1.8f * s).coerceIn(0.8f, 3.5f))
+        )
+        drawOval(
+            color = Color(0xFF92400E).copy(alpha = 0.55f),
+            topLeft = Offset(x - innerW * 0.44f, cy - innerH * 0.44f),
+            size = Size(innerW * 0.88f, innerH * 0.88f),
+            style = Stroke(width = (1.2f * s).coerceIn(0.6f, 2.5f))
+        )
+        // Stylized Bahar Azadi rosette / text emblem centered inside coin face
+        if (s > 0.28f && abs(spinCos) > 0.48f) {
+            coinPaint.color = android.graphics.Color.rgb(120, 53, 15)
+            coinPaint.textSize = (radius * 0.62f).coerceIn(8f, 28f)
+            val fm = coinPaint.fontMetrics
+            val ty = cy - (fm.ascent + fm.descent) * 0.5f
+            val label = if (isGrand) "۵۰" else "بهار"
+            drawContext.canvas.nativeCanvas.drawText(label, x, ty, coinPaint)
+            coinPaint.color = android.graphics.Color.WHITE
+        }
+        // Moving metallic specular glint streak
+        val glintX = x - faceW * 0.18f + sin(elapsedSec * 5f + spinOffset) * faceW * 0.16f
+        drawLine(
+            color = Color(0xAAFFFFFF),
+            start = Offset(glintX, cy - innerH * 0.36f),
+            end = Offset(glintX + faceW * 0.12f, cy + innerH * 0.36f),
+            strokeWidth = (2.6f * s).coerceIn(1f, 5f),
+            cap = StrokeCap.Round
+        )
+    }
+
+    // Twinkling corner star sparkle on gold coin
+    if (s > 0.24f) {
+        val sp = ((sin(elapsedSec * 7.5f + spinOffset) + 1f) * 0.5f)
+        if (sp > 0.35f) {
+            val sx = x + faceW * 0.35f
+            val sy = cy - radius * 0.62f
+            val sr = (5.5f + sp * 7f) * s
+            drawLine(Color.White.copy(alpha = sp), Offset(sx - sr, sy), Offset(sx + sr, sy), strokeWidth = (1.8f * s).coerceIn(0.8f, 3.2f))
+            drawLine(Color.White.copy(alpha = sp), Offset(sx, sy - sr), Offset(sx, sy + sr), strokeWidth = (1.8f * s).coerceIn(0.8f, 3.2f))
+        }
     }
 }
 
@@ -959,7 +1168,8 @@ private fun DrawScope.drawRoadHazard(
     s: Float,
     nightAlpha: Float,
     scrollZ: Float,
-    sirenFlash: Boolean
+    sirenFlash: Boolean,
+    wetRoad: Boolean = false
 ) {
     when (hazard.type) {
         HazardType.POLICE_PATROL -> {
@@ -1106,7 +1316,8 @@ private fun DrawScope.drawRoadHazard(
             brakeActive = false,
             tiltDeg = 0f,
             bumpY = 0f,
-            wheelSpin = scrollZ * 9f
+            wheelSpin = scrollZ * 9f,
+            wetRoad = wetRoad
         )
         HazardType.AI_PAYKAN, HazardType.AI_PRIDE -> {
             val palette = listOf(Color(0xFFE5E7EB), Color(0xFFDC2626), Color(0xFF2563EB), Color(0xFFF59E0B))
@@ -1188,6 +1399,8 @@ private fun DrawScope.drawLuxuryCabinInterior(
     headlightsOn: Boolean,
     bodyColor: Color,
     scrollZ: Float,
+    elapsedSec: Float,
+    wipersActive: Boolean,
     nightAlpha: Float,
     turnSignal: Int,
     blinkOn: Boolean
@@ -1196,6 +1409,7 @@ private fun DrawScope.drawLuxuryCabinInterior(
     val h = size.height
     val dashY = h * 0.73f + bumpOffset * 0.7f
 
+    // Subtle windshield glass reflection glare
     drawPath(
         Path().apply {
             moveTo(w * 0.08f, 0f)
@@ -1206,6 +1420,22 @@ private fun DrawScope.drawLuxuryCabinInterior(
         },
         color = Color(0x16FFFFFF)
     )
+
+    // Animated twin heavy-duty truck windshield wipers during rain or snow
+    if (wipersActive) {
+        val sweep = sin(elapsedSec * 4.4f) * 0.58f
+        for (pivotFrac in listOf(0.26f, 0.70f)) {
+            val pivot = Offset(w * pivotFrac, dashY + 4f)
+            val wiperLen = w * 0.28f
+            val angle = -1.35f + sweep
+            val tip = Offset(
+                pivot.x + cos(angle) * wiperLen,
+                pivot.y + sin(angle) * wiperLen
+            )
+            drawLine(Color(0xFF0B0F17), pivot, tip, strokeWidth = 8f, cap = StrokeCap.Round)
+            drawLine(Color(0xFF475569), Offset(pivot.x + cos(angle) * wiperLen * 0.35f, pivot.y + sin(angle) * wiperLen * 0.35f), tip, strokeWidth = 4f, cap = StrokeCap.Round)
+        }
+    }
 
     for (side in listOf(-1f, 1f)) {
         val mx = if (side < 0) w * 0.01f else w * 0.87f
@@ -1231,11 +1461,13 @@ private fun DrawScope.drawLuxuryCabinInterior(
     drawCircle(Color(0xFF0F172A), radius = 3.5f, center = Offset(w * 0.50f + sway, h * 0.225f))
 
     drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color(0xFF273240), Color(0xFF111827), Color(0xFF070B12))),
+        brush = Brush.verticalGradient(listOf(Color(0xFF2B3748), Color(0xFF111827), Color(0xFF070B12))),
         topLeft = Offset(0f, dashY),
         size = Size(w, h - dashY),
         cornerRadius = CornerRadius(34f, 34f)
     )
+    // Stitched leather rim highlight across dashboard brow
+    drawLine(Color(0x44FFFFFF), Offset(w * 0.06f, dashY + 2f), Offset(w * 0.94f, dashY + 2f), strokeWidth = 1.6f)
     drawRoundRect(
         brush = Brush.horizontalGradient(listOf(Color(0xFF7F1D1D), Color(0xFFB91C1C), Color(0xFF7F1D1D))),
         topLeft = Offset(w * 0.08f, dashY + 4f),
@@ -1244,10 +1476,23 @@ private fun DrawScope.drawLuxuryCabinInterior(
     )
     drawLine(Color(0xFFFACC15), Offset(w * 0.09f, dashY + 20f), Offset(w * 0.91f, dashY + 20f), strokeWidth = 2.5f)
 
+    // Brushed chrome dashboard air vents on left and right
+    for (vx in listOf(w * 0.12f, w * 0.80f)) {
+        drawRoundRect(Color(0xFF0B0F17), Offset(vx, dashY + 38f), Size(w * 0.08f, 34f), CornerRadius(6f, 6f))
+        drawRoundRect(Color(0xFF94A3B8), Offset(vx, dashY + 38f), Size(w * 0.08f, 34f), CornerRadius(6f, 6f), style = Stroke(width = 1.8f))
+        for (slat in 1..3) {
+            val sy = dashY + 38f + slat * 8.5f
+            drawLine(Color(0xFF475569), Offset(vx + 4f, sy), Offset(vx + w * 0.08f - 4f, sy), strokeWidth = 2f)
+        }
+    }
+
     val gaugeGlow = if (headlightsOn) Color(0xFF22D3EE) else Color(0xFF94A3B8)
     val speedRatio = (abs(speedKmh) / 130f).coerceIn(0f, 1f)
     drawCabinGauge(Offset(w * 0.34f, dashY + 62f), 30f, speedRatio, gaugeGlow, Color(0xFFFACC15))
     drawCabinGauge(Offset(w * 0.66f, dashY + 62f), 30f, rpmRatio, gaugeGlow, Color(0xFFEF4444))
+    // Center illuminated digital accent bar
+    drawRoundRect(Color(0xFF0B1220), Offset(w * 0.43f, dashY + 60f), Size(w * 0.14f, 16f), CornerRadius(4f, 4f))
+    drawRoundRect(gaugeGlow.copy(alpha = 0.72f), Offset(w * 0.44f, dashY + 65f), Size(w * 0.12f * speedRatio.coerceAtLeast(0.08f), 6f), CornerRadius(3f, 3f))
 
     val leftActive = (turnSignal == -1 || turnSignal == 2) && blinkOn
     val rightActive = (turnSignal == 1 || turnSignal == 2) && blinkOn

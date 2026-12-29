@@ -65,6 +65,14 @@ data class RoadHazard(
     var nearMissed: Boolean = false
 )
 
+data class RoadCoin(
+    var active: Boolean = false,
+    var z: Float = 0f,
+    var laneX: Float = 0f,
+    var spinOffset: Float = 0f,
+    var valueCoins: Int = 25
+)
+
 data class BirdAgent(var x: Float, var y: Float, var speed: Float, var flapPhase: Float)
 data class CloudAgent(var x: Float, var y: Float, var scale: Float, var speed: Float)
 data class DustParticle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, var size: Float)
@@ -122,7 +130,11 @@ data class DrivingSnapshot(
     val voiceEvent: NaserVoiceEvent? = null,
     val voiceEventSeq: Int = 0,
     val nearMissCount: Int = 0,
-    val nearMissSeq: Int = 0
+    val nearMissSeq: Int = 0,
+    val roadCoinsCollected: Int = 0,
+    val roadCoinBonus: Int = 0,
+    val coinCollectSeq: Int = 0,
+    val lastCoinValue: Int = 25
 )
 
 /**
@@ -168,6 +180,7 @@ class RoadPhysicsEngine(
 ) {
     val propsPool = Array(maxPropsPool.coerceAtLeast(48)) { RoadProp() }
     val hazardsPool = Array(maxHazardsPool) { RoadHazard() }
+    val coinsPool = Array(18) { RoadCoin() }
     val clouds = Array(7) { i ->
         CloudAgent(i / 7f + Random.nextFloat() * 0.08f, 0.08f + Random.nextFloat() * 0.16f, 0.7f + Random.nextFloat() * 0.7f, 0.008f + Random.nextFloat() * 0.012f)
     }
@@ -190,6 +203,7 @@ class RoadPhysicsEngine(
     private var nextPropSpawnZ = 0.08f
     private var nextMountainSpawnZ = 0.16f
     private var nextHazardSpawnZ = 0.28f
+    private var nextCoinSpawnZ = 0.22f
     private var alertTimer = 0f
     private var cbTimer = 0f
     private var fineCooldown = 0f
@@ -206,6 +220,10 @@ class RoadPhysicsEngine(
     private var potholeVoiceCd = 0f
     private var nearMissCount = 0
     private var nearMissSeq = 0
+    private var roadCoinsCollected = 0
+    private var roadCoinBonus = 0
+    private var coinCollectSeq = 0
+    private var lastCoinValue = 25
 
     var throttlePressed: Boolean = false
     var brakePressed: Boolean = false
@@ -275,6 +293,7 @@ class RoadPhysicsEngine(
         nextPropSpawnZ = 0.09f
         nextMountainSpawnZ = 0.14f
         nextHazardSpawnZ = 0.28f
+        nextCoinSpawnZ = 0.20f
         throttlePressed = false
         brakePressed = false
         steerInput = 0f
@@ -286,9 +305,14 @@ class RoadPhysicsEngine(
         potholeVoiceCd = 1f
         nearMissCount = 0
         nearMissSeq = 0
+        roadCoinsCollected = 0
+        roadCoinBonus = 0
+        coinCollectSeq = 0
+        lastCoinValue = 25
 
         for (i in propsPool.indices) propsPool[i].active = false
         for (i in hazardsPool.indices) hazardsPool[i].active = false
+        for (i in coinsPool.indices) coinsPool[i].active = false
 
         // Populate rich roadside scenery immediately (trees, buildings, pylons, mosques, shops)
         for (i in 0 until 20) {
@@ -311,6 +335,8 @@ class RoadPhysicsEngine(
         for (i in 0 until 5) {
             spawnHazard(0.32f + i * 0.14f)
         }
+        // Seed an enticing welcoming trail of spinning Bahar Azadi gold coins straight ahead!
+        spawnCoinTrail(startZ = 0.36f, preferredLane = 0f, count = 3)
     }
 
     fun setGear(gear: DriveGear) {
@@ -691,6 +717,26 @@ class RoadPhysicsEngine(
             nextHazardSpawnZ = 0.28f + Random.nextFloat() * 0.22f
         }
 
+        // Spinning Bahar Azadi gold coins movement, generous pickup check & trail spawning
+        for (c in coinsPool) {
+            if (!c.active) continue
+            c.z -= zDelta
+            if (c.z in 0.04f..0.18f && abs(c.laneX - roadX) < 0.44f) {
+                c.active = false
+                roadCoinsCollected += 1
+                roadCoinBonus += c.valueCoins
+                coinCollectSeq += 1
+                lastCoinValue = c.valueCoins
+            } else if (c.z < -0.06f || c.z > 1.08f) {
+                c.active = false
+            }
+        }
+        nextCoinSpawnZ -= zDelta
+        if (nextCoinSpawnZ <= 0f && speed > 8f) {
+            spawnCoinTrail(startZ = 0.88f, preferredLane = null, count = 3 + Random.nextInt(2))
+            nextCoinSpawnZ = 0.42f + Random.nextFloat() * 0.28f
+        }
+
         // Trip & King of the Road Rival Progression
         val deltaKm = (abs(speed) / 3600f) * dt * 16f
         val newDist = (state.distanceTraveledKm + (if (speed >= 0f) deltaKm else 0f)).coerceAtMost(state.totalDistanceKm)
@@ -771,7 +817,11 @@ class RoadPhysicsEngine(
             elapsedSec = state.elapsedSec + dt,
             statusAlertFa = if (nextPhase == TripPhase.UNLOADING) "رسیدیم $targetCityLabel! در حال تخلیه بار..." else state.statusAlertFa,
             nearMissCount = nearMissCount,
-            nearMissSeq = nearMissSeq
+            nearMissSeq = nearMissSeq,
+            roadCoinsCollected = roadCoinsCollected,
+            roadCoinBonus = roadCoinBonus,
+            coinCollectSeq = coinCollectSeq,
+            lastCoinValue = lastCoinValue
         )
     }
 
@@ -913,5 +963,23 @@ class RoadPhysicsEngine(
         slot.hitCooldown = 0f
         slot.colorVariant = Random.nextInt(4)
         slot.nearMissed = false
+    }
+
+    /** Spawns a line of spinning Bahar Azadi gold coins along a safe lane clear of immediate hazards. */
+    private fun spawnCoinTrail(startZ: Float, preferredLane: Float?, count: Int) {
+        val lanes = listOf(-0.68f, 0f, 0.68f)
+        val lane = preferredLane ?: lanes.filter { candidate ->
+            hazardsPool.none { h -> h.active && abs(h.z - startZ) < 0.22f && abs(h.laneX - candidate) < 0.36f }
+        }.ifEmpty { lanes }.random()
+
+        for (i in 0 until count) {
+            val slot = coinsPool.firstOrNull { !it.active } ?: break
+            slot.active = true
+            slot.z = (startZ + i * 0.075f).coerceAtMost(1.02f)
+            slot.laneX = lane
+            slot.spinOffset = i * 0.65f
+            // Last coin in some trails is a shiny rare double-value Bahar Azadi coin!
+            slot.valueCoins = if (i == count - 1 && Random.nextInt(4) == 0) 50 else 25
+        }
     }
 }

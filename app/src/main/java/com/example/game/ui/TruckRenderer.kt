@@ -226,6 +226,80 @@ fun TruckShowcaseCanvas(
                         drawLine(Color(0xFFDC2626), Offset(sx + 6f, boxTop - h * 0.03f), Offset(sx + boxW / 4.5f - 6f, boxTop - h * 0.03f), 3f)
                     }
                 }
+                CargoCategory.STEEL -> {
+                    // Stacked strapped steel I-beams & rebar gleaming along bed
+                    for (row in 0..2) {
+                        val by = boxTop - h * 0.022f - row * h * 0.028f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(listOf(Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF334155))),
+                            topLeft = Offset(bedLeft + 4f, by),
+                            size = Size(boxW - 8f, h * 0.024f),
+                            cornerRadius = CornerRadius(4f, 4f)
+                        )
+                    }
+                    // Heavy orange ratchet tie-down straps
+                    for (frac in listOf(0.26f, 0.50f, 0.74f)) {
+                        val sx = bedLeft + boxW * frac
+                        drawLine(Color(0xFFEA580C), Offset(sx, boxTop - h * 0.085f), Offset(sx, boxTop + 8f), 4f)
+                    }
+                }
+                CargoCategory.MINERAL -> {
+                    // Crushed gravel & quarry stone mound peeking high above bed
+                    val mound = Path().apply {
+                        moveTo(bedLeft + 8f, boxTop + 4f)
+                        quadraticTo(bedLeft + boxW * 0.30f, boxTop - h * 0.14f, bedLeft + boxW * 0.52f, boxTop - h * 0.11f)
+                        quadraticTo(bedLeft + boxW * 0.78f, boxTop - h * 0.15f, bedRight - 8f, boxTop + 4f)
+                        close()
+                    }
+                    drawPath(mound, brush = Brush.verticalGradient(listOf(Color(0xFF94A3B8), Color(0xFF57534E), Color(0xFF292524))))
+                    for (k in 0..9) {
+                        val px = bedLeft + boxW * (0.14f + k * 0.075f)
+                        val py = boxTop - h * (0.02f + (k % 3) * 0.028f)
+                        drawCircle(if (k % 2 == 0) Color(0xFFD6D3D1) else Color(0xFF44403C), 3.5f, Offset(px, py))
+                    }
+                }
+                CargoCategory.AGRICULTURE -> {
+                    // Golden burlap wheat/rice sacks stacked tightly
+                    for (i in 0..4) {
+                        val sx = bedLeft + w * 0.022f + i * (boxW - w * 0.044f) / 5f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(listOf(Color(0xFFE7C896), Color(0xFFB4854E), Color(0xFF785127))),
+                            topLeft = Offset(sx, boxTop - h * 0.078f),
+                            size = Size(boxW / 5.4f, h * 0.095f),
+                            cornerRadius = CornerRadius(14f, 14f)
+                        )
+                        drawLine(Color(0xFF15803D), Offset(sx + 6f, boxTop - h * 0.032f), Offset(sx + boxW / 5.4f - 6f, boxTop - h * 0.032f), 2.5f)
+                    }
+                }
+                CargoCategory.APPLIANCES -> {
+                    // Tall corrugated appliance cartons with fragile tape
+                    for (i in 0..2) {
+                        val cx = bedLeft + 10f + i * ((boxW - 20f) / 3f)
+                        val cw = ((boxW - 28f) / 3f)
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(listOf(Color(0xFFF8FAFC), Color(0xFFCBD5E1))),
+                            topLeft = Offset(cx, boxTop - h * 0.11f),
+                            size = Size(cw, h * 0.12f),
+                            cornerRadius = CornerRadius(6f, 6f)
+                        )
+                        drawRect(Color(0xFF0E7C7B), Offset(cx + cw * 0.18f, boxTop - h * 0.065f), Size(cw * 0.64f, 8f))
+                    }
+                }
+                CargoCategory.LIVESTOCK -> {
+                    // Raised slatted wooden livestock carrier rail
+                    drawRoundRect(
+                        color = Color(0xFF78350F),
+                        topLeft = Offset(bedLeft + 4f, boxTop - h * 0.11f),
+                        size = Size(boxW - 8f, h * 0.12f),
+                        cornerRadius = CornerRadius(6f, 6f),
+                        style = Stroke(width = 4.5f)
+                    )
+                    drawLine(Color(0xFF92400E), Offset(bedLeft + 6f, boxTop - h * 0.055f), Offset(bedRight - 6f, boxTop - h * 0.055f), 5f)
+                    for (p in 1..4) {
+                        val px = bedLeft + boxW * (p / 5f)
+                        drawLine(Color(0xFF78350F), Offset(px, boxTop - h * 0.11f), Offset(px, boxTop + 2f), 4f)
+                    }
+                }
                 else -> {
                     val tarpBase = cargoCategory?.badgeColor ?: Color(0xFF0E7C7B)
                     drawRoundRect(
@@ -364,9 +438,9 @@ fun TruckShowcaseCanvas(
                 }
                 drawPath(spoiler, brush = Brush.verticalGradient(listOf(highlightPaint, primary)))
             }
-            // Sleek side metallic livery stripe
+            // Sleek side metallic livery stripe + clearcoat horizon reflection
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(Color(0x99FFFFFF), Color(0x22FFFFFF))),
+                brush = Brush.horizontalGradient(listOf(Color(0xBBFFFFFF), Color(0x33FFFFFF), Color(0x66FDE68A))),
                 topLeft = Offset(cabLeft + 8f, cabTop + h * 0.29f),
                 size = Size(cabW * 0.86f, h * 0.038f),
                 cornerRadius = CornerRadius(6f, 6f)
@@ -381,6 +455,13 @@ fun TruckShowcaseCanvas(
                     CornerRadius(4f, 4f)
                 )
             }
+        }
+
+        // Twin chrome roof air horns on heavy Iranian trucks
+        if (!isMini) {
+            val hornY = cabTop - h * 0.022f
+            drawLine(Color(0xFFE2E8F0), Offset(cabLeft + cabW * 0.18f, hornY), Offset(cabLeft + cabW * 0.56f, hornY), 5f, cap = StrokeCap.Round)
+            drawCircle(Color(0xFF475569), 4f, Offset(cabLeft + cabW * 0.56f, hornY))
         }
 
         // Curved tinted cabin glass with crisp sky reflection
@@ -534,19 +615,20 @@ fun DrawScope.drawRearPlayerTruck(
     brakeActive: Boolean,
     tiltDeg: Float,
     bumpY: Float,
-    wheelSpin: Float
+    wheelSpin: Float,
+    wetRoad: Boolean = false
 ) {
     val tw = 176f * scale
     val th = 158f * scale
     val y = groundY + bumpY
     val sideShift = (tiltDeg * 2.2f * scale).coerceIn(-22f * scale, 22f * scale)
-    val hiBody = lerp(bodyColor, Color.White, 0.32f)
-    val darkBody = lerp(accentColor, Color.Black, 0.35f)
+    val hiBody = lerp(bodyColor, Color.White, 0.36f)
+    val darkBody = lerp(accentColor, Color.Black, 0.38f)
 
     // Wide diffused contact shadow beneath truck
     drawOval(
         brush = Brush.radialGradient(
-            listOf(Color(0xAA050A10), Color(0x55050A10), Color.Transparent),
+            listOf(Color(0xBB050A10), Color(0x66050A10), Color.Transparent),
             center = Offset(centerX, y + 2f * scale),
             radius = tw * 0.72f
         ),
@@ -554,15 +636,16 @@ fun DrawScope.drawRearPlayerTruck(
         size = Size(tw * 1.32f, 36f * scale)
     )
 
-    // Rear tire dust kick-up plumes
+    // Rear tire plumes: cool white-blue mist spray on wet roads, warm dust on dry highways
+    val plumeColor = if (wetRoad) Color(0xFFE0F2FE) else Color(0xFFD6B98C)
     for (side in listOf(-1f, 1f)) {
         val dustX = centerX + side * tw * 0.39f
         for (p in 0..2) {
             val ph = ((wheelSpin * 0.4f + p * 0.33f) % 1f)
             drawCircle(
-                color = Color(0xFFD6B98C).copy(alpha = (1f - ph) * 0.24f),
-                radius = (10f + ph * 20f) * scale,
-                center = Offset(dustX + side * ph * 16f * scale, y - 6f * scale - ph * 10f * scale)
+                color = plumeColor.copy(alpha = (1f - ph) * (if (wetRoad) 0.34f else 0.24f)),
+                radius = (10f + ph * (if (wetRoad) 26f else 20f)) * scale,
+                center = Offset(dustX + side * ph * 19f * scale, y - 6f * scale - ph * 14f * scale)
             )
         }
     }

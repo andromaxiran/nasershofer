@@ -239,5 +239,7 @@ data class DeliverySummary(
     val newStageUnlocked: Int?,
     val rivalWon: Boolean = false,
     val rivalBonus: Int = 0,
-    val policeFines: Int = 0
+    val policeFines: Int = 0,
+    val roadCoinsCollected: Int = 0,
+    val roadCoinBonus: Int = 0
 )

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -241,21 +243,38 @@ fun CargoMarketScreen(
 
                         Text(cargo.briefFa, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF57534E))
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             StatPill(Icons.Filled.Route, "${cargo.distanceKm.toPersianDigits()} کیلومتر")
-                            StatPill(Icons.Filled.Scale, "${cargo.weightTons.toPersianDigits()} تن")
+                            StatPill(Icons.Filled.Scale, "${cargo.weightTons.toPersianDigits()} / ${selectedTruck.maxCargoTons.toPersianDigits()} تن", tint = if (heavyWarning) DangerRed else LapisNavy)
                             if (cargo.fragile) {
                                 StatPill(Icons.Filled.Warning, "حساس", tint = DangerRed)
                             }
                         }
 
-                        if (heavyWarning) {
-                            Text(
-                                text = "توجه: وزن بار از ظرفیت پیشنهادی ${selectedTruck.nameFa} بیشتر است!",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = DangerRed,
-                                fontWeight = FontWeight.Bold
+                        // Weight vs truck capacity ratio bar
+                        val loadRatio = (cargo.weightTons.toFloat() / selectedTruck.maxCargoTons.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                            LinearProgressIndicator(
+                                progress = { loadRatio },
+                                color = when {
+                                    heavyWarning -> DangerRed
+                                    loadRatio > 0.8f -> BenzAmberDark
+                                    else -> SuccessGreen
+                                },
+                                trackColor = Color(0xFFE7DAC2),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50))
                             )
+                            if (heavyWarning) {
+                                Text(
+                                    text = "توجه: وزن بار از ظرفیت پیشنهادی ${selectedTruck.nameFa} بیشتر است!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DangerRed,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {

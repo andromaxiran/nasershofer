@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.example.audio.MechanicExchange
 import com.example.data.local.PlayerProfileEntity
 import com.example.data.local.TruckStateEntity
+import com.example.game.model.CargoCategory
 import com.example.game.model.CharacterId
 import com.example.game.model.GameCatalog
 import com.example.game.ui.TruckShowcaseCanvas
@@ -90,6 +93,7 @@ fun GarageUpgradeScreen(
     var tabIndex by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var mechanicExchange by remember { mutableStateOf<MechanicExchange?>(null) }
     var naserSpeakingToMechanic by remember { mutableStateOf(false) }
+    var previewCargo by remember { mutableStateOf(CargoCategory.WATERMELON) }
 
     BackHandler {
         if (mechanicExchange != null) {
@@ -155,6 +159,7 @@ fun GarageUpgradeScreen(
                 colorIndex = activeTruckState?.colorIndex ?: activeSpec.defaultColorIndex,
                 wheelIndex = activeTruckState?.wheelStyleIndex ?: 0,
                 wheelSpinRad = showroomSpin,
+                cargoCategory = previewCargo,
                 headlightsOn = true,
                 modifier = Modifier
                     .fillMaxSize()
@@ -214,6 +219,44 @@ fun GarageUpgradeScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             "تعمیر (آسیب ${(activeTruckState?.currentDamage ?: 0f).toInt().toPersianDigits()}٪)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Live cargo load preview strip under showroom stage
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0F2134))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = "پیش‌نمایش بار:",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFCBD5E1),
+                fontWeight = FontWeight.Bold
+            )
+            CargoCategory.entries.forEach { cat ->
+                val isSel = previewCargo == cat
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isSel) cat.badgeColor else Color(0x33FFFFFF),
+                    border = BorderStroke(1.dp, if (isSel) Color.White else Color.Transparent),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable { previewCargo = cat }
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text(
+                            text = cat.labelFa,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold

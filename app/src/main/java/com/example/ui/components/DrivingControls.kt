@@ -24,14 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,11 +48,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BenzAmber
@@ -82,23 +85,26 @@ fun SteeringButtonsControl(
         onSteerChange(steer)
     }
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-    ) {
-        SteerArrowButton(
-            isLeft = true,
-            pressed = leftHeld,
-            onPressedChange = { pushState(it, rightHeld) },
-            testTag = "btn_steer_left"
-        )
-        SteerArrowButton(
-            isLeft = false,
-            pressed = rightHeld,
-            onPressedChange = { pushState(leftHeld, it) },
-            testTag = "btn_steer_right"
-        )
+    // Always lay out Left button on the physical LEFT and Right button on the physical RIGHT even in Persian RTL
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier
+        ) {
+            SteerArrowButton(
+                isLeft = true,
+                pressed = leftHeld,
+                onPressedChange = { pushState(it, rightHeld) },
+                testTag = "btn_steer_left"
+            )
+            SteerArrowButton(
+                isLeft = false,
+                pressed = rightHeld,
+                onPressedChange = { pushState(leftHeld, it) },
+                testTag = "btn_steer_right"
+            )
+        }
     }
 }
 
@@ -140,7 +146,7 @@ private fun SteerArrowButton(
             )
         ) {
             Icon(
-                imageVector = if (isLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = if (isLeft) Icons.Filled.KeyboardArrowLeft else Icons.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = if (pressed) Color(0xFF0F172A) else Color.White,
                 modifier = Modifier.size(40.dp)

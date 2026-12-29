@@ -181,7 +181,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         timeRemainingRatio: Float,
         hornsUsed: Int,
         rivalWon: Boolean,
-        policeFines: Int
+        policeFines: Int,
+        roadCoinsCollected: Int,
+        roadCoinBonus: Int
     ) {
         val trip = _activeTrip.value ?: return
         musicManager.playCoin()
@@ -195,7 +197,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 hornsUsed = hornsUsed,
                 storyStageNumber = trip.storyStageNumber,
                 rivalWon = rivalWon,
-                policeFines = policeFines
+                policeFines = policeFines,
+                roadCoinsCollected = roadCoinsCollected,
+                roadCoinBonus = roadCoinBonus
             )
             _lastSummary.value = summary
         }

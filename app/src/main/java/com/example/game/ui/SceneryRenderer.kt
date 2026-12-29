@@ -205,6 +205,23 @@ internal fun DrawScope.drawGiantRoadsideProp(
                     size = Size(mw * 0.88f, mh * 0.42f)
                 )
             }
+            // Sunlit crest rim edge + soft atmospheric haze grounding the mountain base
+            drawLine(
+                color = lerp(Color(0x66FEF3C7), Color(0x3364748B), nightAlpha),
+                start = Offset(x - mw * 0.04f, y - mh),
+                end = Offset(x - mw * 0.22f, y - mh * 0.56f),
+                strokeWidth = (3.5f * s).coerceIn(1f, 7f),
+                cap = StrokeCap.Round
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, lerp(Color(0x40FDE68A), Color(0x301E3A5F), nightAlpha)),
+                    startY = y - mh * 0.24f,
+                    endY = y + 8f * s
+                ),
+                topLeft = Offset(x - mw * 0.5f, y - mh * 0.24f),
+                size = Size(mw, mh * 0.26f + 8f * s)
+            )
         }
 
         RoadsideType.APARTMENT_BUILDING -> {
@@ -319,6 +336,36 @@ internal fun DrawScope.drawGiantRoadsideProp(
             drawRect(Color(0xFFDC2626), Offset(stackX - 11f * s, y - stackH + 48f * s), Size(22f * s, 18f * s))
             val ph = (elapsedSec * 0.55f + prop.variant * 0.25f) % 1f
             drawCircle(Color(0x77F1F5F9), (12f + ph * 22f) * s, Offset(stackX - ph * 38f * s, y - stackH - 12f * s - ph * 46f * s))
+            // Industrial lattice tower crane beside silos
+            val craneX = x - bw * 0.56f
+            val craneH = 290f * s
+            val craneCol = lerp(Color(0xFFD97706), Color(0xFF78350F), nightAlpha * 0.55f)
+            drawRect(craneCol, Offset(craneX - 6f * s, y - craneH), Size(12f * s, craneH))
+            for (lv in 1..6) {
+                val ly = y - craneH * (lv / 7f)
+                drawLine(Color(0xFF451A03), Offset(craneX - 6f * s, ly), Offset(craneX + 6f * s, ly + 18f * s), 1.8f * s)
+            }
+            // Horizontal jib arm + counter-jib + swaying hook cable
+            drawRect(craneCol, Offset(craneX - 42f * s, y - craneH), Size(158f * s, 9f * s))
+            val jibHookX = craneX + (56f + sin(elapsedSec * 0.7f + prop.variant) * 24f) * s
+            drawLine(Color(0xFF1E293B), Offset(jibHookX, y - craneH + 9f * s), Offset(jibHookX, y - craneH * 0.54f), 2f * s)
+            drawRoundRect(Color(0xFF0E7C7B), Offset(jibHookX - 18f * s, y - craneH * 0.54f), Size(36f * s, 20f * s), CornerRadius(3f * s, 3f * s))
+            // Stacked corrugated shipping containers in freight yard
+            val contColors = listOf(Color(0xFF0E7C7B), Color(0xFFB45309))
+            for (ci in 0..1) {
+                val cy = y - (28f + ci * 28f) * s
+                val cx = x - bw * 0.52f
+                drawRoundRect(
+                    lerp(contColors[ci], Color(0xFF1E293B), nightAlpha * 0.55f),
+                    Offset(cx, cy),
+                    Size(68f * s, 26f * s),
+                    CornerRadius(2.5f * s, 2.5f * s)
+                )
+                for (rib in 1..4) {
+                    val rx = cx + rib * 13.6f * s
+                    drawLine(Color(0x44000000), Offset(rx, cy + 2f * s), Offset(rx, cy + 24f * s), 1.4f * s)
+                }
+            }
         }
 
         RoadsideType.POWER_PYLON -> {
@@ -457,11 +504,25 @@ internal fun DrawScope.drawGiantRoadsideProp(
         RoadsideType.GAS_STATION -> {
             val bw = 186f * s
             val bh = 128f * s
-            // Paved concrete apron & illuminated warm canopy ground spill
+            // Paved concrete apron, painted parking bay stripes & illuminated warm canopy ground spill
+            drawRoundRect(
+                color = lerp(Color(0xFF64748B), Color(0xFF1E293B), nightAlpha * 0.65f),
+                topLeft = Offset(x - bw * 0.64f, y - 14f * s),
+                size = Size(bw * 1.28f, 22f * s),
+                cornerRadius = CornerRadius(6f * s, 6f * s)
+            )
+            for (st in listOf(-0.42f, -0.14f, 0.14f, 0.42f)) {
+                drawLine(
+                    color = lerp(Color(0xFFFACC15), Color(0xFF92400E), nightAlpha * 0.5f),
+                    start = Offset(x + bw * st, y - 12f * s),
+                    end = Offset(x + bw * st, y + 6f * s),
+                    strokeWidth = 2.6f * s
+                )
+            }
             drawOval(
-                color = if (nightAlpha > 0.2f) Color(0x44FEF08A) else Color(0x3364748B),
-                topLeft = Offset(x - bw * 0.62f, y - 16f * s),
-                size = Size(bw * 1.24f, 32f * s)
+                color = if (nightAlpha > 0.2f) Color(0x55FEF08A) else Color(0x2864748B),
+                topLeft = Offset(x - bw * 0.62f, y - 18f * s),
+                size = Size(bw * 1.24f, 34f * s)
             )
             // Twin structural columns
             drawRect(Color(0xFFE2E8F0), Offset(x - bw * 0.38f, y - bh), Size(14f * s, bh))
@@ -477,6 +538,7 @@ internal fun DrawScope.drawGiantRoadsideProp(
             val pyX = x - bw * 0.54f
             drawRect(Color(0xFF334155), Offset(pyX - 3f * s, y - bh * 1.15f), Size(6f * s, bh * 1.15f))
             drawRoundRect(Color(0xFF0F172A), Offset(pyX - 18f * s, y - bh * 1.15f), Size(36f * s, 46f * s), CornerRadius(5f * s, 5f * s))
+            drawRoundRect(Color(0xFF94A3B8), Offset(pyX - 18f * s, y - bh * 1.15f), Size(36f * s, 46f * s), CornerRadius(5f * s, 5f * s), style = Stroke(width = 1.6f * s))
             drawRect(Color(0xFF22C55E), Offset(pyX - 12f * s, y - bh * 1.07f), Size(24f * s, 6f * s))
             drawRect(Color(0xFFFACC15), Offset(pyX - 12f * s, y - bh * 0.96f), Size(24f * s, 6f * s))
             // Sweeping glowing canopy fascia

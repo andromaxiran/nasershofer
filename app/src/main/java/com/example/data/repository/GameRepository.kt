@@ -194,7 +194,9 @@ class GameRepository(
         hornsUsed: Int,
         storyStageNumber: Int?,
         rivalWon: Boolean = false,
-        policeFines: Int = 0
+        policeFines: Int = 0,
+        roadCoinsCollected: Int = 0,
+        roadCoinBonus: Int = 0
     ): DeliverySummary {
         val profile = dao.getProfileOnce() ?: PlayerProfileEntity()
         val damagePenalty = if (cargo.fragile) (damagePercent * 4) else (damagePercent * 2)
@@ -206,7 +208,7 @@ class GameRepository(
         } else {
             0
         }
-        val totalPayout = (cargo.payoutCoins - damagePenalty - policeFines + timeBonus + rivalBonus + storyBonus).coerceAtLeast(100)
+        val totalPayout = (cargo.payoutCoins - damagePenalty - policeFines + timeBonus + rivalBonus + storyBonus + roadCoinBonus).coerceAtLeast(100)
 
         var unlockedNext: Int? = null
         var newUnlocked = profile.storyStageUnlocked
@@ -275,7 +277,9 @@ class GameRepository(
             newStageUnlocked = unlockedNext,
             rivalWon = rivalWon,
             rivalBonus = rivalBonus,
-            policeFines = policeFines
+            policeFines = policeFines,
+            roadCoinsCollected = roadCoinsCollected,
+            roadCoinBonus = roadCoinBonus
         )
     }
 
